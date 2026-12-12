@@ -2,6 +2,8 @@
 
 Sport Lab by superuser1 is a self-hosted fitness journal for logging gym workouts and tracking your progress over time. It runs in a browser on desktop and mobile, with an optional read-only Garmin Connect integration.
 
+**Sport Lab is completely free and open source.** You can use, modify, and share it under the [MIT License](LICENSE). The app interface is in **Spanish**.
+
 [Download the latest release](https://github.com/superuserrrr/sport-lab/releases/latest) · [Installation and updates](docs/installation.md) · [Garmin Connect setup](docs/garmin-connect.md)
 
 ![Sport Lab dashboard with gym totals, weekly volume and activity charts](docs/screenshots/dashboard.png)
@@ -44,7 +46,7 @@ Sport Lab is used on a **Synology DS224+** with Container Manager. The prebuilt 
 
 ## Screenshots
 
-These screenshots come from the demo and use fictional data. The current app interface is in Spanish.
+These screenshots come from the demo and use fictional data.
 
 | Mobile workout logging | Sleep Lab |
 | --- | --- |
@@ -74,6 +76,6 @@ npm test
 
 Run `npm run test:nas` against a separate test installation to exercise diary persistence, JSON backup, and offline sync. The test target defaults to `http://127.0.0.1:3180`. Set `SPORTLAB_NAS_URL` to override it.
 
-## License
+## Font licenses
 
-The project is available under the [MIT License](LICENSE). Inter and JetBrains Mono are distributed under their respective SIL Open Font Licenses included in [the assets directory](public/assets/). Garmin Connect is an optional integration for this independent project.
+Inter and JetBrains Mono are distributed under their respective SIL Open Font Licenses included in [the assets directory](public/assets/).
