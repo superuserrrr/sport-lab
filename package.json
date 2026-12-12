@@ -1,0 +1,16 @@
+{
+  "name": "sport-lab",
+  "version": "0.4.12",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "check": "for file in *.mjs public/*.js public/js/*.js tests/*.mjs; do node --check \"$file\" || exit; done",
+    "test": "node --test tests/garmin.mjs tests/preview.mjs",
+    "test:nas": "node --test tests/nas.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

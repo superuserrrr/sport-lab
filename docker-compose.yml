@@ -1,0 +1,19 @@
+services:
+  sportlab:
+    build: .
+    image: sportlab-local:0.4.12
+    restart: unless-stopped
+    ports:
+      # Use the host's private LAN IPv4 address here for trusted LAN access.
+      - "127.0.0.1:3180:3000"
+    volumes:
+      - diario:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  diario:

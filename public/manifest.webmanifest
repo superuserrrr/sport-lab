@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Sport Lab by superuser1",
+  "short_name": "Sport Lab",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#2A2A28",
+  "theme_color": "#2A2A28",
+  "icons": [
+    { "src": "/assets/sport-lab-home-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/sport-lab-home-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
