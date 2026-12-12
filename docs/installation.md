@@ -19,7 +19,7 @@ The Compose project name `sportlab` keeps the diary in the named volume `sportla
 
 ### Install from the prebuilt image
 
-The DSM package targets x86-64 Synology models with Container Manager, such as the DS224+.
+The reference setup uses a **Synology DS224+** running Container Manager. Other **x86-64** Synology models with Container Manager may also run the prebuilt image.
 
 1. Download `Sport-Lab-0.4.12-DSM.zip` from [the release](https://github.com/superuserrrr/sport-lab/releases/tag/v0.4.12) and extract it on your computer.
 2. In DSM, open **Container Manager → Image → Action → Import → Add from file**. Select `sportlab-local-0.4.12-amd64.tar`. The image list should show `sportlab-local:0.4.12`.

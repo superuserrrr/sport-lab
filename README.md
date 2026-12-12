@@ -40,7 +40,7 @@ Open [http://127.0.0.1:3180](http://127.0.0.1:3180) on the Docker host. Your ses
 
 ### Install on Synology
 
-The release includes a prebuilt ZIP for x86-64 Synology NAS models with Container Manager. Download it, extract the image TAR, and import that file in **Container Manager → Image**. Set up the Compose project under **Project**. [Download the DSM package](https://github.com/superuserrrr/sport-lab/releases/latest) · [Synology instructions](docs/installation.md#synology-container-manager)
+Sport Lab is used on a **Synology DS224+** with Container Manager. The prebuilt ZIP may also work on other **x86-64** Synology NAS models that support Container Manager. Download it, extract the image TAR, and import that file in **Container Manager → Image**. Set up the Compose project under **Project**. [Download the DSM package](https://github.com/superuserrrr/sport-lab/releases/latest) · [Synology instructions](docs/installation.md#synology-container-manager)
 
 ## Screenshots
 
