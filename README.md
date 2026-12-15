@@ -85,3 +85,7 @@ Run `npm run test:nas` against a separate test installation to exercise diary pe
 ## Font licenses
 
 Inter and JetBrains Mono are distributed under their respective SIL Open Font Licenses included in [the assets directory](public/assets/).
+
+---
+
+*created by superuser1 con amor*
