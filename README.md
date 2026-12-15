@@ -1,20 +1,24 @@
 # Sport Lab
 
-Sport Lab by superuser1 is a self-hosted fitness journal for logging gym workouts and tracking your progress over time. It runs in a browser on desktop and mobile, with an optional read-only Garmin Connect integration.
+Sport Lab by superuser1 is a self-hosted fitness journal for logging gym workouts and tracking strength, sleep, and recovery. It runs in a browser on desktop and mobile, with an optional read-only Garmin Connect integration.
 
 **Sport Lab is completely free and open source.** You can use, modify, and share it under the [MIT License](LICENSE). The app interface is in **Spanish**.
 
 [Download the latest release](https://github.com/superuserrrr/sport-lab/releases/latest) · [Installation and updates](docs/installation.md) · [Garmin Connect setup](docs/garmin-connect.md)
 
-![Sport Lab dashboard with gym totals, weekly volume and activity charts](docs/screenshots/dashboard.png)
+![Sport Lab dashboard with gym totals, weekly training volume, and recovery metrics](docs/screenshots/dashboard.png)
 
 ## What you can track
 
-- **Strength training.** Build and reorder routines, log completed sets with load and repetitions, and see your previous sets and personal best when you start an exercise.
+- **Strength training.** Build and reorder routines, log completed sets, and see your previous sets and all-time best when you start an exercise. Swap, skip, or add exercises during a workout. The calendar and gym history show the strength sessions recorded in Sport Lab.
 - **Progression.** Review weekly training volume, session counts, personal records, and the share of completed sets assigned to each primary muscle group.
+- **Monthly strength.** In **Progresión → Mes a mes** (*Progression → Month by month*), compare your best estimated one-rep max for each exercise with the previous month. The overall percentage is the median change across exercises with comparable sets in both months. The current month is compared through the same day of the previous month.
 - **Exercise library.** Browse 69 illustrated exercises for machines, barbells, dumbbells, kettlebells, and bodyweight training.
-- **Offline workouts.** With secure access, log sessions on your phone and sync them when your server is reachable again.
-- **Garmin Connect.** View the sleep, recovery, body measurements, and activities available through your Garmin Connect Personal API Key. The workout journal works independently of Garmin.
+- **Offline workouts.** With secure access, log sessions on your phone and sync them when your server is reachable again. If a tunnel sign-in expires, use **Volver a conectar** (*Reconnect*) on the dashboard.
+- **Garmin Connect.** View sleep, recovery, and weight with your Garmin Connect Personal API Key. Settings shows the time of the last successful fetch and the NAS can encrypt the stored key. The gym diary works independently.
+- **Interactive charts.** Hover, tap, or use the keyboard to read the date and recorded value. Weight and recovery use all measurements in the selected period to draw a smoothed trend.
+
+The monthly estimate uses the Epley formula on loaded sets of one to ten reps. Going from 60 kg × 8 to 60 kg × 10 raises the estimated one-rep max from 76 to 80 kg, about **5.3%**. The comparison also shows both sets and the session count for context. [Release history](CHANGELOG.md)
 
 ## Get started
 
@@ -42,11 +46,13 @@ Open [http://127.0.0.1:3180](http://127.0.0.1:3180) on the Docker host. Your ses
 
 ### Install on Synology
 
-Sport Lab is used on a **Synology DS224+** with Container Manager. The prebuilt ZIP may also work on other **x86-64** Synology NAS models that support Container Manager. Download it, extract the image TAR, and import that file in **Container Manager → Image**. Set up the Compose project under **Project**. [Download the DSM package](https://github.com/superuserrrr/sport-lab/releases/latest) · [Synology instructions](docs/installation.md#synology-container-manager)
+Sport Lab is used on a **Synology DS224+** with Container Manager. The prebuilt ZIP may also work on other **x86-64** Synology NAS models that support Container Manager. Download it, extract the image TAR, and import that file in **Container Manager → Image**. Set up the Compose project under **Project**. To update an existing installation, change the image tag in the same project and retain the `diario:/data` mount. [Download the DSM package](https://github.com/superuserrrr/sport-lab/releases/latest) · [Synology instructions](docs/installation.md#synology-container-manager)
 
 ## Screenshots
 
 These screenshots come from the demo and use fictional data.
+
+![Monthly strength comparison with estimated one-rep max changes and the sets used for each exercise](docs/screenshots/monthly-strength.png)
 
 | Mobile workout logging | Sleep Lab |
 | --- | --- |
@@ -54,7 +60,7 @@ These screenshots come from the demo and use fictional data.
 
 ![Exercise library with illustrated machines, equipment filters, and strength records](docs/screenshots/exercise-library.png)
 
-The main navigation uses **Resumen** for the dashboard, **Gimnasio** for routines and workout history, **Biblioteca** for the exercise library, and **Progresión** for charts and personal records. Open **Configuración** for settings, backup, and the optional Garmin Connect integration.
+The main navigation uses **Resumen** for the dashboard, **Gimnasio** for routines and workout history, **Biblioteca** for the exercise library, **Progresión** for strength trends and records, and **Calendario** for daily strength sessions. Open **Configuración** for settings, backup, and the optional Garmin Connect integration.
 
 ## Your data
 
@@ -64,7 +70,7 @@ Garmin Connect is optional. Your own API key is entered on your own installation
 
 ## Development
 
-The server uses Node.js 24 and built-in SQLite. The front end is HTML, CSS, and JavaScript. For browser tests, use Chromium at `/usr/bin/chromium`, set `CHROMIUM_PATH` to a Chromium executable, or run `npx playwright-core install chromium` after the dependency install.
+The server requires Node.js 24 or later and uses built-in SQLite. The front end is HTML, CSS, and JavaScript. For browser tests, use Chromium at `/usr/bin/chromium`, set `CHROMIUM_PATH` to a Chromium executable, or run `npx playwright-core install chromium` after the dependency install.
 
 Start the demo server in another terminal before running the browser tests.
 

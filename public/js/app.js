@@ -1,31 +1,34 @@
 import { REFERENCE_DAY, isDemo } from './data.js';
-import { activities, adjacentMonth, changeGarminConnection, diaryStatus, garminStatus, loadDiary, loadGarmin, ranges, reset, runningYears, save, saveDiary, saved, sleepWeeks, supportsOffline, syncDiary } from './model.js';
+import { adjacentMonth, changeGarminConnection, diaryStatus, garminStatus, loadDiary, loadGarmin, ranges, reset, save, saved, sessions, sleepWeeks, supportsOffline, syncDiary } from './model.js';
 import * as pages from './pages.js';
 import { esc, icon } from './ui.js';
 import {
-  addSet, changeRoutineExercise, confirmDeleteRoutine, confirmDeleteWorkout, confirmHideGarminActivity, confirmReset, deleteRoutine, deleteWorkout,
-  filterRoutineExercises, moveRoutineExercise, restoreBackup, saveExerciseRoutine, saveRoutine, saveWorkout,
-  showActivity, showBackupRestore, showExerciseRoutine, showExerciseWorkout, showGarminConnect, showGarminDisconnect, showRoutine, showWorkout, updateWorkout,
+  addSet, changeRoutineExercise, confirmDeleteRoutine, confirmDeleteWorkout, confirmReset, deleteRoutine, deleteWorkout,
+  editWorkoutExercise, filterExerciseOptions, moveRoutineExercise, restoreBackup, saveExerciseRoutine, saveRoutine, saveWorkout,
+  showBackupRestore, showExerciseRoutine, showExerciseWorkout, showGarminConnect, showGarminDisconnect, showRoutine, showWorkout, showWorkoutDetail, updateWorkout,
 } from './dialogs.js';
 
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const dsmDownloads = document.documentElement.dataset.dsmDownload === 'true';
+const chartProperties = new Set([
+  '--level', '--columns', '--height', '--plot-left', '--plot-right', '--plot-bottom',
+  '--hit-start', '--hit-width', '--share', '--phase-share',
+]);
 
 const groups = [
   ['Espacio de trabajo', [['resumen', 'overview']]],
-  ['Entrenamiento', [['gimnasio', 'dumbbell'], ['ejercicios', 'library'], ['progresion', 'trend'], ['carrera', 'run'], ['actividades', 'activity'], ['calendario', 'calendar']]],
+  ['Entrenamiento', [['gimnasio', 'dumbbell'], ['ejercicios', 'library'], ['progresion', 'trend'], ['calendario', 'calendar']]],
   ['Bienestar', [['sueno', 'moon'], ['recuperacion', 'heart'], ['composicion', 'scale']]],
 ];
 const state = {
   overviewRange: 'month', overviewTrainingView: 'volume', overviewRoutine: '', weekDay: REFERENCE_DAY,
   query: '', muscle: 'all', equipment: 'all', progressExercise: 'press', progressMetric: 'load', progressPeriod: 180,
-  trainingWeeks: 12, trainingMetric: 'volume',
+  trainingWeeks: 12, trainingMetric: 'volume', trainingMonth: '',
   sleepPeriod: 7, sleepMetric: 'minutes', sleepWeek: sleepWeeks[0], sleepDay: REFERENCE_DAY,
   recoveryPeriod: 7, recoveryMetric: 'battery',
-  runningYear: REFERENCE_DAY.slice(0, 4), runningMonth: REFERENCE_DAY.slice(0, 7), runningView: 'month',
-  bodyPeriod: 30, activityPeriod: 30, activityType: 'all', calendarMonth: REFERENCE_DAY.slice(0, 7), calendarDay: REFERENCE_DAY,
+  bodyPeriod: 30, calendarMonth: REFERENCE_DAY.slice(0, 7), calendarDay: REFERENCE_DAY,
   menu: false,
 };
 
@@ -37,8 +40,6 @@ const navigation = {
   sueno: () => pages.sleep(state),
   recuperacion: view => pages.recovery(state, view === 'pulso' ? 'heart' : state.recoveryMetric),
   composicion: () => pages.composition(state),
-  actividades: () => pages.activityPage(state),
-  carrera: () => pages.runningPage(state),
   calendario: () => pages.calendar(state),
   ajustes: pages.settings,
   ...(dsmDownloads ? { descargas: pages.downloads } : {}),
@@ -46,6 +47,10 @@ const navigation = {
 
 function route() {
   const [key, view] = location.hash.slice(1).split('/');
+  if (key === 'actividades') {
+    history.replaceState(null, '', '#gimnasio/historial');
+    return { key: 'gimnasio', view: 'historial' };
+  }
   return { key: Object.hasOwn(navigation, key) ? key : 'resumen', view };
 }
 
@@ -98,6 +103,12 @@ function render({ focusHeading = false } = {}) {
       </div></header>
       <main class="content" id="contenido" tabindex="-1">${navigation[key](view)}</main>
     </div>`;
+  for (const element of root.querySelectorAll('[data-chart-style]')) {
+    for (const declaration of element.dataset.chartStyle.split(';')) {
+      const [property, value] = declaration.split(':');
+      if (chartProperties.has(property)) element.style.setProperty(property, value);
+    }
+  }
   if (focusHeading) {
     root.querySelector('#page-title').focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -123,17 +134,9 @@ function persistenceMessage(result, message) {
   return result ? message : message + ' Disponible durante esta sesión del navegador.';
 }
 
-function selectRunningPeriod(period) {
-  const year = period.slice(0, 4);
-  if (period.length > 4) state.runningMonth = period;
-  else if (year !== state.runningYear) state.runningMonth = year === REFERENCE_DAY.slice(0, 4) ? REFERENCE_DAY.slice(0, 7) : year + '-12';
-  state.runningYear = year;
-}
-
 let garminTask;
 function syncGarmin() {
   garminTask ??= loadGarmin().then(() => {
-    if (!runningYears.includes(state.runningYear) && runningYears.length) selectRunningPeriod(runningYears.at(-1));
     if (!sleepWeeks.includes(state.sleepWeek)) state.sleepWeek = sleepWeeks[0];
     if (!dialog.open) render();
   }).finally(() => { garminTask = undefined; });
@@ -230,9 +233,6 @@ const actions = {
     render();
   },
   'body-period': value => { state.bodyPeriod = Number(value); render(); },
-  'activity-type': value => { state.activityType = value; render(); },
-  'running-view': value => { state.runningView = value; render(); },
-  'running-period': value => { selectRunningPeriod(value); render(); },
   'calendar-day': value => { state.calendarDay = value; state.calendarMonth = value.slice(0, 7); render(); },
   'calendar-month': value => {
     state.calendarMonth = adjacentMonth(state.calendarMonth, Number(value));
@@ -248,9 +248,9 @@ const actions = {
     if (state.menu) root.querySelector('.sidebar .nav-item[aria-current], .sidebar .nav-item')?.focus();
   },
   'menu-close': () => { state.menu = false; render(); root.querySelector('.menu-button')?.focus(); },
-  'activity-detail': value => {
-    const entry = activities().find(activity => activity.id === value);
-    if (entry) showActivity(entry);
+  'workout-detail': id => {
+    const entry = sessions().find(session => session.id === id);
+    if (entry) showWorkoutDetail(entry);
   },
   'routine-open': value => showRoutine(value),
   'routine-move': (_value, control) => moveRoutineExercise(control),
@@ -263,11 +263,8 @@ const actions = {
   'garmin-refresh': syncGarmin,
   'diary-sync': syncTraining,
   'workout-open': showWorkout,
+  'workout-exercise-edit': (action, control) => editWorkoutExercise(control, action),
   'workout-delete-open': confirmDeleteWorkout,
-  'garmin-activity-hide-open': id => {
-    const entry = activities().find(activity => activity.id === id && id.startsWith('garmin-'));
-    if (entry) confirmHideGarminActivity(entry);
-  },
   'set-add': (_value, control) => addSet(control),
   'dialog-close': () => dialog.close(),
   'reset-open': confirmReset,
@@ -285,21 +282,60 @@ const changes = {
   'library-muscle': value => { state.muscle = value; },
   'library-equipment': value => { state.equipment = value; },
   'progress-exercise': value => { state.progressExercise = value; },
-  'activity-period': value => { state.activityPeriod = Number(value); },
-  'running-year': selectRunningPeriod,
+  'training-month': value => { state.trainingMonth = value; },
   'sleep-week': value => { state.sleepWeek = value; state.sleepDay = null; },
 };
 
 function selectPoint(button) {
   const plot = button.closest('[data-plot]');
-  const previous = plot.querySelector('.data-dot.active');
-  const dot = plot.querySelector(`[data-dot="${button.dataset.point}"]`);
-  if (previous === dot) return;
-  previous?.classList.remove('active');
-  previous?.setAttribute('r', '3.4');
-  dot.classList.add('active');
-  dot.setAttribute('r', '4.8');
-  plot.querySelector('output').textContent = button.dataset.label;
+  const dot = plot.querySelector('.data-dot.active');
+  dot.setAttribute('cx', button.dataset.x);
+  dot.setAttribute('cy', button.dataset.y);
+  const output = plot.querySelector('output');
+  const label = button.getAttribute('aria-label');
+  if (output.textContent !== label) output.textContent = label;
+  if (button.tabIndex === -1) {
+    button.parentElement.querySelector('[tabindex="0"]').tabIndex = -1;
+    button.tabIndex = 0;
+  }
+  return dot;
+}
+
+function showChartPoint(point) {
+  const chart = point.closest('[data-chart]');
+  const tooltip = chart.querySelector('.chart-tooltip');
+  const dot = point.hasAttribute('data-point') ? selectPoint(point) : null;
+  if (dot) {
+    const guide = chart.querySelector('.plot-guide');
+    const x = dot.getAttribute('cx');
+    guide.setAttribute('x1', x);
+    guide.setAttribute('x2', x);
+    guide.setAttribute('visibility', 'visible');
+  }
+  tooltip.textContent = point.getAttribute('aria-label');
+  tooltip.hidden = false;
+  const frame = chart.getBoundingClientRect();
+  const anchor = (dot ?? point.querySelector('.day-bar') ?? point).getBoundingClientRect();
+  const left = anchor.left - frame.left + (anchor.width - tooltip.offsetWidth) / 2;
+  const above = anchor.top - frame.top - tooltip.offsetHeight - 8;
+  const top = above >= 0 ? above : anchor.bottom - frame.top + 8;
+  tooltip.style.left = `${Math.max(0, Math.min(left, frame.width - tooltip.offsetWidth))}px`;
+  tooltip.style.top = `${Math.max(0, Math.min(top, frame.height - tooltip.offsetHeight))}px`;
+}
+
+function hideChartTooltip(tooltip) {
+  tooltip.hidden = true;
+  tooltip.closest('[data-chart]').querySelector('.plot-guide')?.setAttribute('visibility', 'hidden');
+}
+
+function dismissChartTooltips() {
+  root.querySelectorAll('.chart-tooltip:not([hidden])').forEach(hideChartTooltip);
+}
+
+function leaveChart(event) {
+  const chart = event.target.closest('[data-chart]');
+  if (!chart || (event.relatedTarget instanceof Node && chart.contains(event.relatedTarget))) return;
+  hideChartTooltip(chart.querySelector('.chart-tooltip'));
 }
 
 document.addEventListener('click', event => {
@@ -309,9 +345,12 @@ document.addEventListener('click', event => {
     return;
   }
   const action = event.target.closest('[data-action]');
-  const point = event.target.closest('[data-point]');
+  let point = event.target.closest('[data-chart-point]');
   if (action) actions[action.dataset.action]?.(action.dataset.value, action);
-  if (point) selectPoint(point);
+  if (point && !point.isConnected) {
+    point = root.querySelector(`[data-chart-point][data-action="${CSS.escape(point.dataset.action)}"][aria-pressed="true"]`);
+  }
+  if (point) showChartPoint(point);
   const nav = event.target.closest('.sidebar a');
   if (nav && state.menu) {
     state.menu = false;
@@ -320,13 +359,20 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('pointerover', event => {
-  const point = event.target.closest('[data-point]');
-  if (point && event.pointerType !== 'touch') selectPoint(point);
+  const point = event.target.closest('[data-chart-point]');
+  if (point && event.pointerType !== 'touch') showChartPoint(point);
+});
+
+document.addEventListener('pointerout', event => {
+  if (event.pointerType !== 'touch') leaveChart(event);
 });
 
 document.addEventListener('focusin', event => {
-  if (event.target.matches('[data-point]')) selectPoint(event.target);
+  if (event.target.matches('[data-chart-point]')) showChartPoint(event.target);
 });
+
+document.addEventListener('focusout', leaveChart);
+window.addEventListener('resize', dismissChartTooltips);
 
 document.addEventListener('change', event => {
   const { target } = event;
@@ -347,7 +393,7 @@ document.addEventListener('input', event => {
     root.querySelector('#exercise-results').innerHTML = pages.libraryResults(state);
   }
   if (event.target.dataset.input === 'routine-exercise-search') {
-    filterRoutineExercises(event.target.form, event.target.value);
+    filterExerciseOptions(event.target.form, event.target.value);
   }
   const form = event.target.closest('#workout-form');
   if (form) updateWorkout(form);
@@ -387,12 +433,6 @@ const submissions = {
     dialog.close();
     render({ focusHeading: true });
     notify(persistenceMessage(persisted, 'Entrenamiento eliminado.'));
-  },
-  'garmin-activity-hide-form': async form => {
-    if (!saved.hiddenActivities.includes(form.dataset.id)) await saveDiary({ hiddenActivities: [...saved.hiddenActivities, form.dataset.id] });
-    dialog.close();
-    render({ focusHeading: true });
-    notify('Actividad oculta.');
   },
   'backup-form': async form => {
     await restoreBackup(form);
@@ -437,7 +477,23 @@ document.addEventListener('submit', async event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state.menu && !dialog.open) actions['menu-close']();
+  if (event.key === 'Escape') {
+    dismissChartTooltips();
+    if (state.menu && !dialog.open) actions['menu-close']();
+    return;
+  }
+  const point = event.target.closest('[data-point]');
+  if (!point) return;
+  const next = {
+    ArrowLeft: point.previousElementSibling,
+    ArrowRight: point.nextElementSibling,
+    Home: point.parentElement.firstElementChild,
+    End: point.parentElement.lastElementChild,
+  }[event.key];
+  if (next instanceof HTMLButtonElement) {
+    event.preventDefault();
+    next.focus({ preventScroll: true });
+  }
 });
 
 window.matchMedia('(min-width: 761px)').addEventListener('change', event => {
@@ -466,5 +522,5 @@ try {
     if (!diaryStatus.connected) void syncTraining();
   }
 } catch {
-  root.innerHTML = '<main class="content"><section class="card section-card"><h1>Diario del NAS no disponible</h1><p class="helper">Abre Sport Lab desde la red de casa para preparar este dispositivo.</p><a class="text-link" href="/">Volver a cargar</a></section></main>';
+  root.innerHTML = '<main class="content"><section class="card section-card"><h1>Diario del NAS no disponible</h1><p class="helper">Conéctate al NAS para cargar el diario en este dispositivo.</p><a class="text-link" href="/reconectar">Volver a conectar</a></section></main>';
 }

@@ -1,5 +1,4 @@
-import { types } from './data.js';
-import { duration, formatDate, number, volume } from './model.js';
+import { formatDate, number, volume } from './model.js';
 
 const paths = {
   overview: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
@@ -25,10 +24,6 @@ const paths = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
-  run: '<circle cx="15" cy="4.5" r="2"/><path d="m12 21 3-6-4-3 2-4m-5 2 3-2h3l3 4h3M3 17h5l2-3"/>',
-  racket: '<ellipse cx="14.5" cy="9.5" rx="5.6" ry="7" transform="rotate(42 14.5 9.5)"/><path d="m10 15-6 6m8-11 4-2m-2 5 4-2"/>',
-  steps: '<path d="M8 14c-2 0-4-3-4-6s1-5 3-5 3 3 3 6-1 5-2 5zm8 4c2 0 4-3 4-6s-1-5-3-5-3 3-3 6 1 5 2 5zM7 18v2m10 0v2"/>',
-  bike: '<circle cx="5" cy="17" r="4"/><circle cx="19" cy="17" r="4"/><path d="M5 17 9 9l4 8H5m8 0 4-9 2 9M15 5h3m-11 4h4"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m4 20 4-.8 11-11a1.4 1.4 0 0 0 0-2l-1.2-1.2a1.4 1.4 0 0 0-2 0l-11 11L4 20zm10-13 3 3"/>',
   link: '<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',
@@ -74,61 +69,105 @@ export function empty(message) {
   return `<p class="empty">${esc(message)}</p>`;
 }
 
-export function barChart(series, { label, action, selected, maximum, step, unit, className = '' }) {
+export const chartTooltip = '<span class="chart-tooltip" aria-hidden="true" hidden></span>';
+
+export function barChart(series, { label, action, selected, maximum, step, unit }) {
   const ticks = Array.from({ length: maximum / step + 1 }, (_, index) => index * step);
-  return `<div class="bar-chart ${className}" role="group" aria-label="${esc(label)}">
+  return `<div class="bar-chart" data-chart role="group" aria-label="${esc(label)}">
     <div class="bar-scale" aria-hidden="true">${ticks.map(value =>
-      `<span style="--level:${value / maximum * 100}%">${number(value)} ${unit}</span>`,
+      `<span data-chart-style="--level:${value / maximum * 100}%">${number(value)} ${unit}</span>`,
     ).join('')}</div>
-    <div class="week-chart" style="--columns:${series.length}">${series.map(point =>
-      `<button class="day-column" type="button" aria-pressed="${point.id === selected}" aria-label="${esc(point.accessibleLabel)}" data-action="${action}" data-value="${esc(point.id)}">
-        <span class="bar-track" aria-hidden="true"><span class="day-bar" style="--height:${point.value / maximum * 100}%"><span class="bar-value">${esc(point.text)}</span></span></span>
+    <div class="week-chart" data-chart-style="--columns:${series.length}">${series.map(point =>
+      `<button class="day-column" type="button" aria-pressed="${point.id === selected}" aria-label="${esc(point.accessibleLabel)}" data-chart-point data-action="${action}" data-value="${esc(point.id)}">
+        <span class="bar-track" aria-hidden="true"><span class="day-bar" data-chart-style="--height:${point.value / maximum * 100}%"><span class="bar-value">${esc(point.text)}</span></span></span>
         <span>${esc(point.label)}</span>
       </button>`,
-    ).join('')}</div>
+    ).join('')}</div>${chartTooltip}
   </div>`;
+}
+
+function smoothPath(points) {
+  const segments = points.slice(1);
+  const slopes = segments.map(([x, y], index) => (y - points[index][1]) / (x - points[index][0]));
+  const tangent = index => {
+    const previous = slopes[index - 1] ?? slopes[index] ?? 0;
+    const next = slopes[index] ?? previous;
+    // Keep each segment monotone and flatten the tangent at a peak or valley.
+    return previous * next > 0 ? 2 * previous * next / (previous + next) : 0;
+  };
+  const coordinate = (x, y) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  const curves = segments.map(([x, y], index) => {
+    const [fromX, fromY] = points[index];
+    const handle = (x - fromX) / 3;
+    const start = coordinate(fromX + handle, fromY + handle * tangent(index));
+    const end = coordinate(x - handle, y - handle * tangent(index + 1));
+    return ` C${start} ${end} ${coordinate(x, y)}`;
+  });
+  return `M${coordinate(...points[0])}${curves.join('')}`;
 }
 
 export function plot(series, { id, unit = '', color = 'orange', zero = false, decimals = 1, title = 'Gráfica', initial = series.length - 1 } = {}) {
   if (!series.length) return empty('No hay registros en este periodo.');
   const width = 560;
   const height = 172;
-  const left = 43;
   const right = 18;
   const top = 14;
   const bottom = 142;
   const values = series.map(point => point.value);
   const low = Math.min(...values);
   const high = Math.max(...values);
-  const span = (high - low) || Math.max(high * 0.1, 1);
+  const span = (high - (zero ? 0 : low)) || Math.max(high * 0.1, 1);
   const steps = [1, 2, 2.5, 5, 10];
   const rawStep = span / 3;
-  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-  const step = (steps.find(candidate => candidate * magnitude >= rawStep) ?? 10) * magnitude;
-  const min = zero ? 0 : Math.max(0, Math.floor((low - span * 0.08) / step) * step);
-  const max = Math.max(min + step * 3, Math.ceil(high / step) * step);
+  const exponent = Math.floor(Math.log10(rawStep));
+  const magnitude = 10 ** exponent;
+  const multiplier = steps.find(candidate => candidate * magnitude >= rawStep) ?? 10;
+  const step = multiplier * magnitude;
+  const firstTick = zero ? 0 : Math.max(0, Math.floor((low - span * 0.08) / step));
+  const lastTick = Math.max(firstTick + 3, Math.ceil(high / step));
+  const min = firstTick * step;
+  const max = lastTick * step;
+  const tickDecimals = Math.max(0, -exponent + (multiplier === 2.5 ? 1 : 0));
+  const ticks = Array.from({ length: lastTick - firstTick + 1 }, (_, index) => {
+    const value = (lastTick - index) * step;
+    return { value, label: number(value, tickDecimals) };
+  });
+  const left = Math.max(43, ...ticks.map(tick => tick.label.length * 7.5 + 6));
   const x = index => left + (series.length === 1 ? 0.5 : index / (series.length - 1)) * (width - left - right);
   const y = value => bottom - (value - min) / (max - min) * (bottom - top);
   const points = series.map((point, index) => [x(index), y(point.value)]);
-  const line = points.map(([px, py], index) => `${index ? 'L' : 'M'}${px.toFixed(2)} ${py.toFixed(2)}`).join(' ');
+  const trend = series.map((point, index) => [points[index][0], y(point.smooth ?? point.value)]);
+  const line = smoothPath(trend);
   const area = `${line} L${points.at(-1)[0]} ${bottom} L${points[0][0]} ${bottom}Z`;
-  const ticks = Array.from({ length: 4 }, (_, index) => max - index * (max - min) / 3);
+  const showDots = series.length <= 30;
+  const hasTrend = series.some(point => point.smooth !== undefined);
   const labelCount = Math.min(6, series.length);
   const labels = new Set(Array.from({ length: labelCount }, (_, index) =>
     labelCount === 1 ? 0 : Math.round(index * (series.length - 1) / (labelCount - 1)),
   ));
   const valueLabel = point => `${point.label} · ${number(point.value, decimals)}${unit ? ' ' + unit : ''}`;
-  return `<div class="plot ${color}" data-plot>
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title + '. ' + valueLabel(series[initial]))}">
-      <defs><linearGradient id="fill-${id}" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-      ${ticks.map(value => `<line x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}" class="grid-line"/><text x="0" y="${y(value) + 4}" class="axis-label">${number(value, 1)}</text>`).join('')}
-      <path d="${area}" fill="url(#fill-${id})"/>
-      <path class="plot-line" d="${line}"/>
-      ${series.map((point, index) => `<circle class="data-dot ${index === initial ? 'active' : ''}" data-dot="${index}" cx="${points[index][0]}" cy="${points[index][1]}" r="${index === initial ? 4.8 : 3.4}"/>
-      ${labels.has(index) ? `<text x="${x(index)}" y="166" text-anchor="${index === 0 && series.length > 1 ? 'start' : index === series.length - 1 && series.length > 1 ? 'end' : 'middle'}" class="axis-label">${esc(point.label)}</text>` : ''}`).join('')}
-    </svg>
-    <div class="plot-targets" style="--plot-left:${left / width * 100}%;--plot-right:${right / width * 100}%">
-      ${series.map((point, index) => `<button type="button" style="--position:${series.length === 1 ? 50 : index * 100 / (series.length - 1)}%;--hit:${Math.min(100, 100 / Math.max(1, series.length - 1))}%" aria-label="${esc(valueLabel(point))}" data-point="${index}" data-label="${esc(valueLabel(point))}"></button>`).join('')}
+  return `<div class="plot ${color}${hasTrend ? ' plot-smoothed' : ''}" data-plot>
+    <div class="plot-canvas" data-chart>
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title + '. ' + valueLabel(series[initial]))}">
+        <defs><linearGradient id="fill-${id}" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="currentColor" stop-opacity=".13"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+        ${ticks.map(({ value, label }) => `<line x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}" class="grid-line"/><text x="0" y="${y(value) + 4}" class="axis-label">${label}</text>`).join('')}
+        <path d="${area}" fill="url(#fill-${id})"/>
+        <line class="plot-guide" y1="${top}" y2="${bottom}" visibility="hidden"/>
+        <path class="plot-line" pathLength="1" d="${line}"/>
+        ${showDots ? points.map(([px, py], index) => `<circle class="data-dot" data-dot="${index}" cx="${px}" cy="${py}" r="2.5"/>`).join('') : ''}
+        <circle class="data-dot active" cx="${points[initial][0]}" cy="${points[initial][1]}" r="4.4"/>
+        ${series.map((point, index) => labels.has(index) ? `<text x="${x(index)}" y="166" text-anchor="${index === 0 && series.length > 1 ? 'start' : index === series.length - 1 && series.length > 1 ? 'end' : 'middle'}" class="axis-label">${esc(point.label)}</text>` : '').join('')}
+      </svg>
+      <div class="plot-targets" data-chart-style="--plot-left:${left / width * 100}%;--plot-right:${right / width * 100}%;--plot-bottom:${(height - bottom) / height * 100}%">
+        ${series.map((point, index) => {
+          const slots = series.length - 1;
+          const start = index === 0 ? 0 : (index - .5) / slots * 100;
+          const end = index === slots ? 100 : (index + .5) / slots * 100;
+          const [px, py] = points[index];
+          return `<button type="button" tabindex="${showDots || index === initial ? 0 : -1}" data-chart-style="--hit-start:${start}%;--hit-width:${end - start}%" aria-label="${esc(valueLabel(point))}" data-chart-point data-point="${index}" data-x="${px}" data-y="${py}"></button>`;
+        }).join('')}
+      </div>
+      ${chartTooltip}
     </div>
     <output class="plot-readout" aria-live="polite">${esc(valueLabel(series[initial]))}</output>
   </div>`;
@@ -140,25 +179,19 @@ export function sparkline(series) {
   const min = Math.min(...values);
   const max = Math.max(...values);
   const coordinates = values.map((value, index) =>
-    `${4 + index * 102 / (values.length - 1)},${32 - (value - min) * 26 / (max - min || 1)}`,
-  ).join(' ');
-  return `<svg class="sparkline" viewBox="0 0 110 36" aria-hidden="true"><polyline points="${coordinates}"/></svg>`;
+    [4 + index * 102 / (values.length - 1), 32 - (value - min) * 26 / (max - min || 1)],
+  );
+  return `<svg class="sparkline" viewBox="0 0 110 36" aria-hidden="true"><path d="${smoothPath(coordinates)}"/></svg>`;
 }
 
-function activitySummary(entry) {
-  return entry.sets ? `${entry.sets.length} series · ${number(volume(entry.sets))} kg` :
-    `${duration(entry.minutes)}${entry.distance ? ' · ' + number(entry.distance) + ' km' : ''}`;
-}
-
-export function activityList(entries, summarize = activitySummary) {
-  if (!entries.length) return empty('No hay actividades para este filtro.');
+export function workoutList(entries, showSummary = true) {
+  if (!entries.length) return empty('Aún no hay entrenamientos registrados.');
   return `<div class="activity-list">${entries.map(entry => {
-    const type = types[entry.type];
-    const summary = summarize?.(entry);
-    return `<button class="activity-row" type="button" data-action="activity-detail" data-value="${entry.id}">
-      <span class="metric-icon ${type.color}">${icon(type.icon, 18)}</span>
-      <span class="activity-name"><strong>${esc(entry.title)}</strong><small>${esc(entry.type)} · ${formatDate(entry.date)}${entry.pending ? ' · Pendiente' : ''}</small></span>
-      ${summary ? `<span class="activity-measure">${esc(summary)}</span>` : ''}${icon('chevron', 16)}
+    const count = entry.sets.length;
+    return `<button class="activity-row" type="button" data-action="workout-detail" data-value="${esc(entry.id)}">
+      <span class="metric-icon orange">${icon('dumbbell', 18)}</span>
+      <span class="activity-name"><strong>${esc(entry.title)}</strong><small>${formatDate(entry.date)}${entry.pending ? ' · Pendiente' : ''}</small></span>
+      ${showSummary ? `<span class="activity-measure">${count} ${count === 1 ? 'serie' : 'series'} · ${number(volume(entry.sets))} kg</span>` : ''}${icon('chevron', 16)}
     </button>`;
   }).join('')}</div>`;
 }

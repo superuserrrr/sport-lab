@@ -13,14 +13,6 @@ export const demoRoutines = [
   { id: 'dia-4', name: 'Hombro', exercises: ['laterales', 'press'], days: 'Día 4' },
   { id: 'dia-5', name: 'Repaso muscular', exercises: ['jalon', 'curl', 'triceps'], days: 'Día 5' },
 ];
-export const types = {
-  Fuerza: { icon: 'dumbbell', color: 'orange' },
-  Carrera: { icon: 'run', color: 'green' },
-  Pádel: { icon: 'racket', color: 'purple' },
-  Caminata: { icon: 'steps', color: 'blue' },
-  Ciclismo: { icon: 'bike', color: 'blue' },
-  Otros: { icon: 'activity', color: 'orange' },
-};
 
 export function day(offset, date = REFERENCE_DAY) {
   return new Date(Date.parse(date + 'T12:00:00Z') + offset * DAY_MS).toISOString().slice(0, 10);
@@ -53,30 +45,6 @@ export function demoSessions() {
   });
 }
 
-const runningTitles = ['Rodaje aeróbico', 'Cambios de ritmo', 'Rodaje por el parque', 'Tirada larga'];
-const pastRuns = Array.from({ length: 34 }, (_, monthIndex) => {
-  const count = 3 + (monthIndex * 5 + Math.floor(monthIndex / 3)) % 4;
-  return Array.from({ length: count }, (_, index) => {
-    const date = new Date(Date.UTC(2024, monthIndex, 4 + index * 4)).toISOString().slice(0, 10);
-    const distance = (48 + (monthIndex * 11 + index * 17) % 70 + Math.floor(monthIndex / 4) * 3) / 10;
-    const minutes = Math.round(distance * (5.1 + (monthIndex * 4 + index * 7) % 17 / 10));
-    return { id: `carrera-${date}`, title: runningTitles[index % runningTitles.length], type: 'Carrera', date, distance, minutes };
-  });
-}).flat();
-
-const recentCardio = [
-  { id: 'cardio-1', title: 'Rodaje suave', type: 'Carrera', ago: 0, minutes: 34, distance: 5.6 },
-  { id: 'cardio-2', title: 'Partido de pádel', type: 'Pádel', ago: 3, minutes: 74 },
-  { id: 'cardio-3', title: 'Paseo de tarde', type: 'Caminata', ago: 5, minutes: 38, distance: 3.2 },
-  { id: 'cardio-4', title: 'Fondo del domingo', type: 'Carrera', ago: 7, minutes: 58, distance: 9.8 },
-  { id: 'cardio-5', title: 'Partido de pádel', type: 'Pádel', ago: 11, minutes: 83 },
-  { id: 'cardio-6', title: 'Ruta en bici', type: 'Ciclismo', ago: 16, minutes: 62, distance: 22.4 },
-  { id: 'cardio-7', title: 'Rodaje por el parque', type: 'Carrera', ago: 23, minutes: 32, distance: 5.2 },
-  { id: 'cardio-8', title: 'Caminata larga', type: 'Caminata', ago: 28, minutes: 54, distance: 4.1 },
-  { id: 'cardio-9', title: 'Carrera progresiva', type: 'Carrera', ago: 36, minutes: 44, distance: 7.4 },
-].map(({ ago, ...activity }) => ({ ...activity, date: day(-ago) }));
-export let cardio = isDemo ? [...recentCardio, ...pastRuns] : [];
-
 export let wellness = Array.from({ length: isDemo ? 366 : 0 }, (_, index) => {
   const ago = 365 - index;
   const wave = Math.sin(ago * 1.22) * 18 + Math.cos(ago * 0.51) * 27;
@@ -100,7 +68,6 @@ export let latestWellness = wellness.at(-1);
 
 export function receiveGarminData(data) {
   if (isDemo) return;
-  cardio = data?.activities ?? [];
   wellness = data?.wellness ?? [];
   latestWellness = wellness.findLast(night => Number.isFinite(night.minutes));
 }

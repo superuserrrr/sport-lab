@@ -14,7 +14,7 @@ const mode = process.env.SPORTLAB_MODE === 'nas' ? 'nas' : 'demo';
 const version = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version;
 const database = process.env.SPORTLAB_DB ?? '/data/sportlab.sqlite';
 const diary = mode === 'nas' ? openDiary(database) : null;
-const garmin = diary ? await openGarmin(join(dirname(database), 'garmin.key')) : null;
+const garmin = diary ? await openGarmin(join(dirname(database), 'garmin.key'), process.env.SPORTLAB_GARMIN_ENCRYPTION_KEY) : null;
 const garminOrigin = process.env.SPORTLAB_GARMIN_ORIGIN ? new URL(process.env.SPORTLAB_GARMIN_ORIGIN) : null;
 if (garminOrigin && (garminOrigin.protocol !== 'https:' || garminOrigin.href !== `${garminOrigin.origin}/`)) {
   throw new Error('SPORTLAB_GARMIN_ORIGIN debe ser el origen HTTPS de Sport Lab.');
@@ -172,7 +172,7 @@ createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'");
+  response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'");
   try {
     if (diary) {
       const hostname = new URL(`http://${request.headers.host ?? ''}`).hostname;
@@ -197,6 +197,10 @@ createServer(async (request, response) => {
     if (pathname === '/health') {
       diary?.read();
       response.writeHead(200).end(request.method === 'HEAD' ? undefined : 'OK');
+      return;
+    }
+    if (pathname === '/reconectar') {
+      response.writeHead(303, { Location: '/#resumen' }).end();
       return;
     }
     if (pathname === '/sw.js') {

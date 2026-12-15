@@ -67,7 +67,7 @@ test('NAS: diario compartido, guardado en HTTP, conflictos y copia de seguridad'
       const legs = gymSummary.getByRole('listitem').filter({ hasText: 'Pierna' });
       assert.equal(await legs.locator('.muscle-sets').textContent(), '100 % · 1 serie');
     }
-    for (const route of ['resumen', 'sueno', 'recuperacion/pulso', 'composicion', 'carrera', 'calendario', 'progresion/pr']) {
+    for (const route of ['resumen', 'sueno', 'recuperacion/pulso', 'composicion', 'gimnasio/historial', 'calendario', 'progresion/pr']) {
       await phone.goto(base + '/#' + route);
       await phone.locator('#page-title').waitFor();
       assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
@@ -173,6 +173,48 @@ test('Móvil: registra dos sesiones sin conexión y las sincroniza al recuperar 
   }
 });
 
+test('Móvil: vuelve a entrar por el túnel si la sesión caduca mientras el diario está en caché', async () => {
+  const browser = await chromium.launch({ executablePath });
+  try {
+    const phone = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, locale: 'es-ES' });
+    let authorized = true;
+    const login = { status: 302, headers: { Location: '/tunnel-login' } };
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', dateStyle: 'short' }).format(new Date());
+    await phone.route('**/api/diary', route => authorized ? route.continue() : route.fulfill(login));
+    await phone.route('**/api/garmin', route => authorized ? route.fulfill({ json: {
+      configured: true, canConfigure: true, data: { wellness: [{ date, battery: 85 }] },
+    } }) : route.fulfill(login));
+    await phone.route('**/reconectar', route => authorized ? route.continue() : route.fulfill({
+      contentType: 'text/html; charset=utf-8', body: '<h1>Sesión del túnel caducada</h1><a href="/tunnel-return">Entrar en el túnel</a>',
+    }));
+    await phone.route('**/tunnel-return', route => {
+      authorized = true;
+      return route.fulfill({ status: 303, headers: { Location: '/reconectar' } });
+    });
+
+    const page = await phone.newPage();
+    await page.goto(base + '/#resumen');
+    await page.getByText('Modo local', { exact: true }).waitFor();
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    authorized = false;
+    await page.reload();
+    await page.getByText('Diario sin actualizar', { exact: true }).waitFor();
+    const reconnect = page.getByRole('link', { name: 'Volver a conectar', exact: true });
+    await reconnect.waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await reconnect.tap();
+    await page.getByRole('heading', { name: 'Sesión del túnel caducada', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Entrar en el túnel', exact: true }).tap();
+    await page.waitForURL('**/#resumen');
+    await page.getByText('Modo local', { exact: true }).waitFor();
+    const recovery = page.getByRole('link').filter({ has: page.getByText('Recuperación', { exact: true }) });
+    await recovery.getByText('85 %', { exact: true }).waitFor();
+    assert.equal(await reconnect.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Móvil: carga Garmin aunque el diario no responda y reintenta al volver a la app', async () => {
   const browser = await chromium.launch({ executablePath });
   try {
@@ -185,6 +227,7 @@ test('Móvil: carga Garmin aunque el diario no responda y reintenta al volver a 
     await phone.route('**/api/diary', route => route.fulfill({ status: 504, json: { error: 'Diario temporalmente inaccesible' } }));
     let restored = false;
     const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', dateStyle: 'short' }).format(new Date());
+    const lastSyncAt = date + 'T12:34:00.000Z';
     const dateAgo = days => new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10);
     await phone.route('**/api/garmin', route => restored ?
       route.fulfill({ json: { configured: true, canConfigure: true, data: {
@@ -194,8 +237,8 @@ test('Móvil: carga Garmin aunque el diario no responda y reintenta al volver a 
           { date: dateAgo(10), weight: 69.8 },
           { date, weight: 70.023, minutes: 435, rem: 100, deep: 72, light: 263, awake: 18, score: 84 },
         ],
-        activities: [],
         partial: false,
+        lastSyncAt,
       } } }) :
       route.fulfill({ status: 502, contentType: 'text/html', body: '<p>Respuesta temporal del túnel</p>' }));
 
@@ -227,6 +270,10 @@ test('Móvil: carga Garmin aunque el diario no responda y reintenta al volver a 
     await page.goto(base + '/#resumen');
     const weight = page.getByRole('link').filter({ has: page.getByText('Peso corporal', { exact: true }) });
     assert.equal(await weight.locator('.metric-value').textContent(), '70,02 kg');
+    await page.goto(base + '/#ajustes');
+    const lastSync = page.getByText('Última consulta a Garmin', { exact: false });
+    await lastSync.waitFor();
+    assert.equal(await lastSync.locator('time').getAttribute('datetime'), lastSyncAt);
   } finally {
     await browser.close();
   }

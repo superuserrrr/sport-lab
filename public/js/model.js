@@ -1,4 +1,4 @@
-import { REFERENCE_DAY, cardio, day, daysBetween, demoRoutines, demoSessions, exerciseList, exercises, isDemo, receiveGarminData, referenceDay, wellness } from './data.js';
+import { REFERENCE_DAY, day, daysBetween, demoRoutines, demoSessions, exerciseList, exercises, isDemo, receiveGarminData, referenceDay, wellness } from './data.js';
 import { openOfflineDiary } from './offline.js';
 
 const storageKey = isDemo ? 'sport-lab-demo-v1' : 'sport-lab-nas-preferences';
@@ -222,9 +222,9 @@ export async function loadGarmin() {
       canConfigure: result.canConfigure === true && globalThis.isSecureContext,
       error: result.error,
       partial: result.data?.partial,
+      lastSyncAt: result.data?.lastSyncAt,
     };
     receiveGarminData(result.data);
-    runningYears = availableRunningYears();
     sleepWeeks = availableSleepWeeks();
   } catch {
     garminStatus = { ...garminStatus, loaded: true, retry: true, error: 'No se pudo consultar la conexión con Garmin.' };
@@ -238,11 +238,16 @@ export async function changeGarminConnection(method, key) {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  garminStatus = { ...garminStatus, available: true, configured: result.configured, error: undefined };
+  garminStatus = { ...garminStatus, available: true, configured: result.configured, error: undefined, lastSyncAt: undefined };
 }
 
-export const number = (value, digits = 1) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits }).format(value);
-export const signed = (value, digits = 1) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: digits, signDisplay: 'exceptZero' }).format(value);
+function formatNumber(value, options) {
+  return new Intl.NumberFormat('es-ES', options).formatToParts(value)
+    .map(part => part.type === 'group' ? '\u202f' : part.value).join('');
+}
+
+export const number = (value, digits = 1) => formatNumber(value, { maximumFractionDigits: digits });
+export const signed = (value, digits = 1) => formatNumber(value, { maximumFractionDigits: digits, signDisplay: 'exceptZero' });
 export const duration = minutes => {
   const total = Math.round(minutes);
   return total >= 60 ? `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, '0')} min` : `${total} min`;
@@ -254,36 +259,10 @@ export const mean = values => values.length ? sum(values) / values.length : 0;
 export const volume = sets => sum(sets.map(set => set.kg * (exercises[set.exercise]?.dumbbells ?? 1) * set.reps));
 
 export function sessions() {
-  return [...saved.sessions, ...seed].sort((a, b) => b.date.localeCompare(a.date));
-}
-
-export function activities() {
   const pending = new Set(pendingSessions.map(session => session.id));
-  return [
-    ...sessions().map(session => ({ ...session, type: 'Fuerza', pending: pending.has(session.id) })),
-    ...cardio.filter(entry => !saved.hiddenActivities.includes(entry.id)),
-  ].sort((a, b) => b.date.localeCompare(a.date));
-}
-
-function availableRunningYears() {
-  return [...new Set(cardio.filter(entry => entry.type === 'Carrera').map(entry => entry.date.slice(0, 4)))].sort();
-}
-
-export let runningYears = availableRunningYears();
-
-export function runsInPeriod(period) {
-  return cardio.filter(entry => entry.type === 'Carrera' && entry.date.startsWith(period) && !saved.hiddenActivities.includes(entry.id))
+  return [...saved.sessions, ...seed]
+    .map(session => ({ ...session, pending: pending.has(session.id) }))
     .sort((a, b) => b.date.localeCompare(a.date));
-}
-
-export function runningDistance(entries) {
-  return sum(entries.map(entry => entry.distance));
-}
-
-export function runningPace(minutes, distance) {
-  if (!(distance > 0 && minutes > 0)) return '';
-  const seconds = Math.round(minutes * 60 / distance);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} min/km`;
 }
 
 export const ranges = {
@@ -366,11 +345,14 @@ export function wellnessSeries(key, count, end = REFERENCE_DAY, maxPoints = 14) 
 }
 
 export function weightSeries(entries) {
-  const count = Math.min(14, entries.length);
-  const step = (entries.length - 1) / Math.max(1, count - 1);
-  return Array.from({ length: count }, (_, index) => {
-    const { date, weight } = entries[Math.round(index * step)];
-    return { label: formatDate(date), value: weight };
+  return entries.map(({ date, weight }) => ({ label: formatDate(date), value: weight }));
+}
+
+export function smoothSeries(series, alpha = 0.3) {
+  let level;
+  return series.map(point => {
+    level = level === undefined ? point.value : alpha * point.value + (1 - alpha) * level;
+    return { ...point, smooth: level };
   });
 }
 
@@ -380,12 +362,11 @@ export function restingHeartRate(entries = wellness, end = REFERENCE_DAY) {
   return { average: readings.length ? mean(readings.map(entry => entry.heart)) : null, latest };
 }
 
-export function weeklyActivity(end) {
-  const current = activities();
+export function weeklyTraining(log, end) {
   const start = day(-6, end);
   return Array.from({ length: 7 }, (_, index) => {
     const date = day(index, start);
-    const entries = inRange(current, date, date);
+    const entries = inRange(log, date, date);
     return {
       label: formatDate(date, { weekday: 'short' }).replace('.', ''),
       value: sum(entries.map(entry => entry.minutes)),
@@ -422,6 +403,54 @@ export function trainingProgress(weeks) {
     return { date: from, ...trainingTotals(inRange(entries, from, day(6, from))) };
   });
   return { start, current: trainingTotals(entries), previous, groups, weekly };
+}
+
+function bestStrengthEstimates(entries) {
+  const best = new Map();
+  for (const { sets } of entries) {
+    for (const set of sets) {
+      const exercise = exercises[set.exercise];
+      if (!exercise || exercise.bodyweight || !Number.isFinite(set.kg) || set.kg <= 0 ||
+        !Number.isInteger(set.reps)) continue;
+      const reps = exercise.alternating ? Math.floor(set.reps / 2) : set.reps;
+      if (reps < 1 || reps > 10) continue;
+      const estimate = set.kg * (reps === 1 ? 1 : 1 + reps / 30);
+      if (!best.has(set.exercise) || estimate > best.get(set.exercise).estimate) {
+        best.set(set.exercise, { ...set, estimate });
+      }
+    }
+  }
+  return best;
+}
+
+export function monthlyStrength(entries, month, today) {
+  const previousMonth = adjacentMonth(month, -1);
+  const start = month + '-01';
+  const previousStart = previousMonth + '-01';
+  const inProgress = month === today.slice(0, 7);
+  const end = inProgress ? today : day(-1, adjacentMonth(month, 1) + '-01');
+  const previousLast = day(-1, start);
+  const matchingDay = previousMonth + end.slice(7);
+  const previousEnd = inProgress && matchingDay < previousLast ? matchingDay : previousLast;
+  const current = inRange(entries, start, end);
+  const previous = inRange(entries, previousStart, previousEnd);
+  const previousBest = bestStrengthEstimates(previous);
+  const exercisesCompared = [];
+  for (const [id, after] of bestStrengthEstimates(current)) {
+    const before = previousBest.get(id);
+    if (before) {
+      exercisesCompared.push({ exercise: exercises[id], before, after, change: (after.estimate / before.estimate - 1) * 100 });
+    }
+  }
+  exercisesCompared.sort((a, b) => b.change - a.change || a.exercise.name.localeCompare(b.exercise.name, 'es'));
+  const count = exercisesCompared.length;
+  const leftMiddle = exercisesCompared[Math.floor((count - 1) / 2)]?.change;
+  const rightMiddle = exercisesCompared[Math.floor(count / 2)]?.change;
+  return {
+    start, end, previousStart, previousEnd, inProgress, exercisesCompared,
+    change: count ? (leftMiddle + rightMiddle) / 2 : null,
+    currentSessions: current.length, previousSessions: previous.length,
+  };
 }
 
 function availableSleepWeeks() {

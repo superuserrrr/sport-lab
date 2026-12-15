@@ -52,8 +52,8 @@ test('Gimnasio de escritorio: guardar series, persistencia y progresión', async
     const gymSummary = page.getByRole('article', { name: 'Progresión en el gimnasio', exact: true });
     const gymPeriod = gymSummary.getByRole('group', { name: 'Periodo de gimnasio' });
     const gymView = gymSummary.getByRole('group', { name: 'Vista del gimnasio' });
-    assert.match(await gymSummary.locator('dl').textContent(), /71[.\s]?175 kg.*21/s);
-    assert.match(await gymSummary.locator('output').textContent(), /15[.\s]?156 kg/);
+    assert.match(await gymSummary.locator('dl').textContent(), /71\u202f175 kg.*21/s);
+    assert.match(await gymSummary.locator('output').textContent(), /15\u202f156 kg/);
     await gymView.getByRole('button', { name: 'Sesiones', exact: true }).press('Enter');
     assert.match(await gymSummary.locator('output').textContent(), /4 sesiones/);
     await gymPeriod.getByRole('button', { name: '4 sem.', exact: true }).press('Enter');
@@ -67,7 +67,7 @@ test('Gimnasio de escritorio: guardar series, persistencia y progresión', async
     const pulseText = await pulse.textContent();
     assert.match(pulseText, /60 lpm.*Media de 7 días · Última: 57 lpm/s);
     await page.getByLabel('Periodo del resumen').selectOption('previous');
-    assert.match(await page.getByRole('heading', { name: 'Actividad semanal' }).locator('..').textContent(), /23 nov.*29 nov/);
+    assert.match(await page.getByRole('heading', { name: 'Entrenamiento semanal' }).locator('..').textContent(), /23 nov.*29 nov/);
     assert.equal(await pulse.textContent(), pulseText);
     await pulse.press('Enter');
     await page.waitForURL('**/#recuperacion/pulso');
@@ -163,12 +163,13 @@ test('Gimnasio de escritorio: guardar series, persistencia y progresión', async
     await page.goto(base + '/#resumen');
     await gymSummary.waitFor();
     assert.match(await gymSummary.locator('dl').textContent(), /72[.\s]?635 kg.*22/s);
-    await page.getByRole('link', { name: 'Actividades', exact: true }).click();
+    await page.getByRole('link', { name: 'Ver historial', exact: true }).click();
+    await page.waitForURL('**/#gimnasio/historial');
     await page.getByRole('button', { name: /Rutina de prueba.*2 series/ }).click();
     await page.getByRole('button', { name: 'Eliminar entrenamiento', exact: true }).click();
     await page.getByRole('dialog', { name: 'Eliminar entrenamiento', exact: true }).getByRole('button', { name: 'Eliminar entrenamiento', exact: true }).click();
     await page.reload();
-    await page.getByRole('heading', { name: 'Historial de actividades', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Sesiones de fuerza', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /Rutina de prueba.*2 series/ }).count(), 0);
     await page.goto(base + '/#progresion/pr');
     assert.equal(await bench.locator('.record-load').textContent(), earlierRecord);
@@ -249,6 +250,57 @@ test('Resumen en móvil: reparte las series por músculo y periodo', async () =>
   }
 });
 
+test('Fuerza mes a mes: compara las mejores series y el mismo tramo del mes en curso', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, locale: 'es-ES' });
+  try {
+    await page.addInitScript(() => {
+      const entries = [
+        ['2026-03-15', [
+          ['press', 60, 8], ['peso-muerto-barra', 100, 1], ['curl-martillo-alterno', 20, 8],
+          ['clean-barra', 30, 11], ['dominadas-supinas', 5, 6],
+        ]],
+        ['2026-04-15', [
+          ['press', 60, 10], ['press', 61, 5], ['peso-muerto-barra', 115, 1], ['curl-martillo-alterno', 18, 8],
+          ['clean-barra', 35, 10], ['dominadas-supinas', 10, 6], ['power-clean-barra', 35, 6],
+        ]],
+        ['2026-11-06', [['curl-martillo-alterno', 10, 8]]],
+        ['2026-11-30', [['curl-martillo-alterno', 20, 8]]],
+        ['2026-12-05', [['curl-martillo-alterno', 12.5, 8]]],
+      ];
+      const sessions = entries.map(([date, sets]) => ({
+        id: 'monthly-' + date, title: 'Sesión de prueba', date, minutes: 25,
+        sets: sets.map(([exercise, kg, reps]) => ({ exercise, kg, reps })),
+      }));
+      localStorage.setItem('sport-lab-demo-v1', JSON.stringify({ sessions }));
+    });
+    await open(page, '#progresion');
+    await page.getByRole('link', { name: 'Mes a mes', exact: true }).tap();
+    await page.getByRole('heading', { name: 'Fuerza mes a mes', exact: true }).waitFor();
+    const month = page.getByLabel('Mes de comparación');
+    assert.equal(await month.inputValue(), '2026-11');
+    await month.focus();
+    await month.selectOption('2026-04');
+    assert.equal(await month.evaluate(control => control === document.activeElement), true);
+    const totals = page.getByRole('region', { name: 'Comparación mensual', exact: true });
+    assert.deepEqual(await totals.locator('.metric-value').allTextContents(), ['+5,3 %', '3', '1']);
+    const rows = page.getByRole('list', { name: 'Comparaciones por ejercicio', exact: true });
+    const press = rows.getByRole('link', { name: /Press de pecho en máquina/ });
+    assert.match(await press.textContent(), /60 kg × 8 → 60 kg × 10/);
+    assert.match(await press.textContent(), /76 → 80 kg estimados/);
+    assert.match(await rows.getByRole('link', { name: /Peso muerto convencional/ }).textContent(), /\+15 %/);
+    assert.match(await rows.getByRole('link', { name: /Curl martillo alterno/ }).textContent(), /-10 %/);
+    await month.selectOption('2026-03');
+    assert.deepEqual(await totals.locator('.metric-value').allTextContents(), ['—', '0', '1']);
+    await page.getByText('Sin ejercicios comparables', { exact: true }).waitFor();
+    await month.selectOption('2026-12');
+    await page.getByText('1 nov – 6 nov → 1 dic – 6 dic · mes en curso', { exact: true }).waitFor();
+    assert.match(await rows.getByRole('link', { name: /Curl martillo alterno/ }).textContent(), /\+25 %/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally {
+    await page.close();
+  }
+});
+
 test('Entrenamiento en móvil: usa las repeticiones de la mayor carga registrada', async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, locale: 'es-ES' });
   try {
@@ -273,6 +325,93 @@ test('Entrenamiento en móvil: usa las repeticiones de la mayor carga registrada
     await page.goto(base + '/#ejercicios/flexiones');
     await page.getByRole('button', { name: 'Registrar series', exact: true }).tap();
     await workout.getByText('Mejor serie Sin lastre · 20 reps', { exact: true }).waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('Rutina en curso: sustituir, quitar y añadir ejercicios conserva las otras series y la rutina', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, locale: 'es-ES' });
+  try {
+    await open(page, '#resumen');
+    await page.getByLabel('Rutina de entrenamiento').selectOption('dia-1');
+    await page.getByRole('button', { name: 'Iniciar entrenamiento', exact: true }).tap();
+    const workout = page.getByRole('dialog', { name: 'Pecho y bíceps', exact: true });
+    const exerciseIds = () => workout.locator('.workout-exercise').evaluateAll(rows => rows.map(row => row.dataset.exercise));
+    const press = workout.locator('[data-exercise="press"]');
+    const pressLoad = press.locator('.kg').first();
+    const pressCheck = press.getByRole('checkbox').first();
+    await pressLoad.fill('82.5');
+    await press.locator('.reps').first().fill('9');
+    await pressCheck.check();
+    const laterales = workout.locator('[data-exercise="laterales"]');
+    await laterales.getByRole('checkbox').first().check();
+
+    await workout.locator('[data-exercise="curl"]').getByRole('button', { name: /^Cambiar ejercicio/ }).press('Enter');
+    const picker = page.getByRole('dialog', { name: 'Cambiar ejercicio', exact: true });
+    const search = picker.getByRole('searchbox');
+    const apply = picker.getByRole('button', { name: 'Cambiar ejercicio', exact: true });
+    await search.fill('curl martillo alterno');
+    await picker.getByRole('radio', { name: /^Curl martillo alterno con mancuernas/ }).check();
+    await search.fill('press de pecho en máquina');
+    assert.equal(await picker.locator('input[name="exercise"][value="press"]').count(), 0);
+    assert.equal(await apply.isDisabled(), true);
+    await search.fill('curl martillo alterno');
+    await picker.getByRole('radio', { name: /^Curl martillo alterno con mancuernas/ }).check();
+    assert.equal(await picker.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), true);
+    await apply.tap();
+    await picker.waitFor({ state: 'hidden' });
+    assert.deepEqual(await exerciseIds(), ['press', 'curl-martillo-alterno', 'laterales']);
+    assert.equal(await pressLoad.inputValue(), '82.5');
+    assert.equal(await pressCheck.isChecked(), true);
+    assert.equal(await laterales.getByRole('checkbox').first().isChecked(), true);
+
+    const remove = laterales.getByRole('button', { name: /^Quitar ejercicio/ });
+    await remove.tap();
+    const confirmation = page.getByRole('dialog', { name: 'Quitar ejercicio', exact: true });
+    await confirmation.getByText('Se quitarán las series completadas de este ejercicio de la sesión.').waitFor();
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.equal(await laterales.getByRole('checkbox').first().isChecked(), true);
+    await remove.tap();
+    await confirmation.getByRole('button', { name: 'Quitar ejercicio', exact: true }).tap();
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.deepEqual(await exerciseIds(), ['press', 'curl-martillo-alterno']);
+
+    await workout.getByRole('button', { name: 'Añadir ejercicio', exact: true }).tap();
+    const add = page.getByRole('dialog', { name: 'Añadir ejercicio', exact: true });
+    await add.getByRole('searchbox').fill('peso muerto convencional');
+    await add.getByRole('radio', { name: /^Peso muerto convencional con barra/ }).check();
+    await add.getByRole('button', { name: 'Añadir ejercicio', exact: true }).tap();
+    await add.waitFor({ state: 'hidden' });
+    assert.deepEqual(await exerciseIds(), ['press', 'curl-martillo-alterno', 'peso-muerto-barra']);
+    const hammer = workout.locator('[data-exercise="curl-martillo-alterno"]');
+    await hammer.locator('.kg').first().fill('12.5');
+    await hammer.locator('.reps').first().fill('8');
+    await hammer.getByRole('checkbox').first().check();
+    const deadlift = workout.locator('[data-exercise="peso-muerto-barra"]');
+    await deadlift.locator('.kg').first().fill('100');
+    await deadlift.locator('.reps').first().fill('9');
+    await deadlift.getByRole('checkbox').first().check();
+    assert.equal(await workout.locator('.workout-summary small').textContent(), '1842,5 kg de volumen');
+    await workout.getByRole('button', { name: 'Guardar sesión', exact: true }).tap();
+    await page.waitForURL('**/#gimnasio/historial');
+    await page.reload();
+    await page.getByRole('button', { name: /Pecho y bíceps.*3 series.*1842,5 kg/ }).tap();
+    const history = page.getByRole('dialog', { name: 'Pecho y bíceps', exact: true });
+    assert.deepEqual((await history.locator('.session-detail a').allTextContents()).map(name => name.trim()), [
+      'Press de pecho en máquina', 'Curl martillo alterno con mancuernas', 'Peso muerto convencional con barra',
+    ]);
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'Rutinas', exact: true }).tap();
+    const routine = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Pecho y bíceps', exact: true }) });
+    await routine.getByRole('button', { name: 'Iniciar', exact: true }).tap();
+    assert.deepEqual(await exerciseIds(), ['press', 'curl', 'laterales']);
+    await page.keyboard.press('Escape');
+    await page.goto(base + '/#resumen');
+    const gym = page.getByRole('article', { name: 'Progresión en el gimnasio', exact: true });
+    assert.match(await gym.locator('dl').textContent(), /73\u202f017,5 kg.*22/s);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   } finally {
     await page.close();
   }
@@ -489,8 +628,13 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-ES' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) errors.push(message.text());
+  });
   try {
     await open(page);
+    const policy = (await page.request.head(base + '/')).headers()['content-security-policy'];
+    assert.match(policy, /style-src 'self';/);
     const training = page.getByRole('region', { name: 'Entrenar' });
     await training.getByLabel('Rutina de entrenamiento').selectOption({ label: 'Pierna' });
     await training.getByText('1 ejercicio', { exact: true }).waitFor();
@@ -506,12 +650,26 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
     assert.match(await pulseChart.locator('output').textContent(), /6 dic · 57 lpm/);
     await pulseChart.locator('button[data-point]').first().tap();
     assert.match(await pulseChart.locator('output').textContent(), /30 nov · 60 lpm/);
+    const pulseTooltip = pulseChart.locator('.chart-tooltip');
+    assert.equal(await pulseTooltip.isVisible(), true);
+    assert.equal(await pulseTooltip.textContent(), '30 nov · 60 lpm');
+    assert.equal(await pulseTooltip.evaluate(tooltip => {
+      const bounds = tooltip.getBoundingClientRect();
+      const canvas = tooltip.closest('[data-chart]').getBoundingClientRect();
+      return bounds.left >= canvas.left && bounds.right <= canvas.right;
+    }), true);
     const recoveryPeriods = pulseChart.getByRole('group', { name: 'Periodo de recuperación' });
     await recoveryPeriods.getByRole('button', { name: '30 días', exact: true }).click();
-    assert.equal(await pulseChart.locator('[data-point]').count(), 14);
+    assert.equal(await pulseChart.locator('[data-point]').count(), 30);
     const monthlyReadout = await pulseChart.locator('button[data-point]').first().getAttribute('aria-label');
     await recoveryPeriods.getByRole('button', { name: '6 meses', exact: true }).click();
     assert.notEqual(await pulseChart.locator('button[data-point]').first().getAttribute('aria-label'), monthlyReadout);
+    const densePoints = pulseChart.locator('button[data-point]');
+    assert.equal(await densePoints.count(), 180);
+    assert.equal(await pulseChart.locator('.data-dot').count(), 1);
+    await densePoints.last().press('ArrowLeft');
+    assert.equal(await pulseTooltip.textContent(), await densePoints.nth(178).getAttribute('aria-label'));
+    assert.equal(await pulseChart.locator('.data-dot.active').getAttribute('cy'), await densePoints.nth(178).getAttribute('data-y'));
     await page.reload();
     await pulseChart.waitFor();
     const pulseMetrics = pulseChart.getByRole('group', { name: 'Métrica de recuperación' });
@@ -525,6 +683,7 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
     assert.match(await page.locator('.sleep-night').textContent(), /84.*7 h 42 min/s);
     assert.match(await page.locator('.phase-list').textContent(), /Profundo.*1 h 32 min/);
     assert.match(await page.locator('.phase-list').textContent(), /REM.*1 h 55 min/);
+    assert.equal(await page.locator('.phase-bar span').first().evaluate(bar => bar.getBoundingClientRect().width > 0), true);
     await snapshot(page, 'sueno-movil.png');
     const chart = page.locator('.detail-chart');
     assert.equal(await chart.locator('[data-point]').count(), 7);
@@ -546,6 +705,8 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
     const monday = week.getByRole('button', { name: /lunes, 30 de noviembre · 7 h 21 min/ });
     await monday.tap();
     assert.equal(await monday.getAttribute('aria-pressed'), 'true');
+    assert.equal(await week.locator('.chart-tooltip').isVisible(), true);
+    assert.equal(await week.locator('.chart-tooltip').textContent(), 'lunes, 30 de noviembre · 7 h 21 min');
     assert.match(await week.locator('.week-summary').textContent(), /30 de noviembre.*7 h 21 min/);
     const weekSelect = week.getByLabel('Semana de sueño');
     await weekSelect.selectOption('2026-11-23');
@@ -572,11 +733,19 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     await page.goto(base + '/#composicion');
-    await page.getByText('14 de 30 pesajes', { exact: true }).waitFor();
+    await page.getByText('30 pesajes', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-point]').count(), 30);
     assert.match(await page.locator('.plot-readout').textContent(), /6 dic · 94,2 kg$/);
     assert.match(await page.locator('[data-point]').first().getAttribute('aria-label'), /^7 nov · /);
+    const weightPath = await page.locator('.plot-line').getAttribute('d');
+    const trendEnd = Number(weightPath.split(' ').at(-1));
+    const recordedEnd = Number(await page.locator('.data-dot.active').getAttribute('cy'));
+    assert.notEqual(trendEnd, Number(recordedEnd.toFixed(2)));
+    const ticks = (await page.locator('.grid-line + .axis-label').allTextContents()).map(label => Number(label.replace(',', '.')));
+    const tickSteps = ticks.slice(1).map((tick, index) => (ticks[index] - tick).toFixed(4));
+    assert.equal(new Set(tickSteps).size, 1);
     for (const [hash, heading] of [
-      ['#actividades', 'Actividades'],
+      ['#gimnasio/historial', 'Gimnasio'],
       ['#calendario', 'Calendario'],
       ['#composicion', 'Composición corporal'],
       ['#progresion', 'Progresión muscular'],
@@ -617,46 +786,45 @@ test('Descanso en móvil: fases, periodos, barras semanales y recuperación', as
   }
 });
 
-test('Carrera: kilometraje mensual y anual, y detalle de las últimas salidas', async () => {
+test('Resumen y calendario: solo sesiones de fuerza y gráficas consultables', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'es-ES' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await open(page);
-    await page.getByRole('link', { name: 'Carrera', exact: true }).click();
-    await page.getByRole('heading', { name: 'Carrera', exact: true }).waitFor();
-    const chart = page.getByRole('region', { name: 'Kilometraje de carrera' });
-    const monthlyBars = chart.getByRole('group', { name: 'Kilómetros por mes' });
-    assert.equal(await monthlyBars.getByRole('button').count(), 12);
-    const monthlyStat = page.getByRole('article').filter({ hasText: 'Distancia mensual' });
-    assert.match(await monthlyStat.textContent(), /5,6 km.*diciembre de 2026/s);
-    await monthlyBars.getByRole('button', { name: 'noviembre · 15 km · 2 salidas' }).press('Enter');
-    assert.match(await monthlyStat.textContent(), /15 km.*noviembre de 2026/s);
-    assert.match(await chart.locator('.week-summary').textContent(), /noviembre · 2 salidas.*15 km/s);
-
-    const latest = page.getByRole('region', { name: 'Últimas carreras' });
-    assert.equal(await latest.getByRole('button', { name: /Partido de pádel|Paseo de tarde/ }).count(), 0);
-    await latest.getByRole('button', { name: /Rodaje suave.*5,6 km.*6:04 min\/km/ }).click();
-    assert.match(await page.getByRole('dialog', { name: 'Rodaje suave' }).textContent(), /34 min · 5,6 km · 6:04 min\/km/);
+    await open(page, '#carrera');
+    await page.getByRole('heading', { name: 'Resumen', exact: true }).waitFor();
+    assert.equal(await page.locator('a[href="#carrera"], a[href="#actividades"]').count(), 0);
+    const chart = page.getByRole('article', { name: 'Progresión en el gimnasio', exact: true });
+    const points = chart.locator('[data-point]');
+    const path = await chart.locator('.plot-line').getAttribute('d');
+    const dots = await chart.locator('[data-dot]').evaluateAll(nodes => nodes.map(dot =>
+      [dot.getAttribute('cx'), dot.getAttribute('cy')].map(value => Number(value).toFixed(2)).join(' '),
+    ));
+    assert.deepEqual(path.split(' C').map(segment => segment.split(' ').slice(-2).join(' ').replace(/^M/, '')), dots);
+    const label = await points.first().getAttribute('aria-label');
+    const tooltip = chart.locator('.chart-tooltip');
+    await points.first().hover();
+    assert.equal(await tooltip.textContent(), label);
+    assert.equal(await tooltip.isVisible(), true);
+    assert.equal(await chart.locator('.plot-guide').getAttribute('visibility'), 'visible');
+    await page.mouse.move(10, 10);
+    await tooltip.waitFor({ state: 'hidden' });
+    await points.last().focus();
+    assert.equal(await tooltip.textContent(), await points.last().getAttribute('aria-label'));
+    assert.equal(await tooltip.isVisible(), true);
     await page.keyboard.press('Escape');
-
-    await chart.getByRole('button', { name: 'Por año', exact: true }).click();
-    const annualBars = chart.getByRole('group', { name: 'Kilómetros por año' });
-    assert.equal(await annualBars.getByRole('button').count(), 3);
-    await annualBars.getByRole('button', { name: /^2025 ·/ }).click();
-    const year = page.getByLabel('Año de carrera');
-    assert.equal(await year.inputValue(), '2025');
-    assert.match(await latest.textContent(), /Salidas registradas en 2025/);
-    assert.equal(await latest.getByRole('button', { name: /Rodaje suave/ }).count(), 0);
-    await year.selectOption('2024');
-    assert.equal(await annualBars.getByRole('button', { name: /^2024 ·/ }).getAttribute('aria-pressed'), 'true');
-    await year.selectOption('2026');
-    await chart.getByRole('button', { name: 'Por mes', exact: true }).click();
-    await snapshot(page, 'carrera.png');
-    await page.setViewportSize({ width: 320, height: 844 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    await monthlyBars.getByRole('button', { name: /^diciembre ·/ }).click();
-    assert.match(await chart.locator('.week-summary').textContent(), /diciembre · 1 salida.*5,6 km/s);
+    assert.equal(await tooltip.isVisible(), false);
+    const restDay = page.getByRole('button', { name: '3 dic · 0 min', exact: true });
+    await restDay.hover();
+    assert.equal(await page.locator('.week-chart .chart-tooltip').textContent(), '3 dic · 0 min');
+    await page.getByRole('link', { name: 'Calendario', exact: true }).click();
+    await page.getByRole('button', { name: '3 de diciembre de 2026 · 0 sesiones de fuerza', exact: true }).click();
+    await page.getByText('No hay sesiones de fuerza este día.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '5 de diciembre de 2026 · 1 sesión de fuerza', exact: true }).press('Enter');
+    assert.equal(await page.locator('.calendar-layout [data-action="workout-detail"]').count(), 1);
+    await page.goto(base + '/#actividades');
+    await page.waitForURL('**/#gimnasio/historial');
+    await page.getByRole('heading', { name: 'Sesiones de fuerza', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

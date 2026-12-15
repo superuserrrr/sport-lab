@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   sportlab:
-    image: sportlab-local:0.4.12
+    image: sportlab-local:0.4.16
     restart: unless-stopped
     ports:
       - "127.0.0.1:3180:3000"

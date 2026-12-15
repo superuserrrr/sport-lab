@@ -1,10 +1,10 @@
 services:
   sportlab:
     build: .
-    image: sportlab-local:0.4.12
+    image: sportlab-local:0.4.16
     restart: unless-stopped
     ports:
-      # Use the host's private LAN IPv4 address here for trusted LAN access.
+      # Cambia 127.0.0.1 por la IP local de tu Synology antes de iniciar el proyecto.
       - "127.0.0.1:3180:3000"
     volumes:
       - diario:/data

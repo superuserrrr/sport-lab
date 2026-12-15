@@ -1,16 +1,16 @@
-import { REFERENCE_DAY, day, exerciseList, exercises, isDemo, latestWellness, phaseDefs, types, wellness } from './data.js';
+import { REFERENCE_DAY, day, exerciseList, exercises, isDemo, latestWellness, phaseDefs, referenceDay, wellness } from './data.js';
 import { exerciseMatches } from './catalog.js';
 import {
-  activities, calendarDays, diaryStatus, duration, exerciseHistory, exerciseMetrics, formatDate, garminStatus, inRange, mean,
-  number, personalRecords, ranges, restingHeartRate, runningDistance, runningPace, runningYears, runsInPeriod, saved, signed,
-  sleepWeeks, strengthSeries, sum, trainingProgress, volume, weeklyActivity, weeklySleep, weightSeries, wellnessReadings, wellnessSeries,
+  calendarDays, diaryStatus, duration, exerciseHistory, exerciseMetrics, formatDate, garminStatus, inRange, mean,
+  monthlyStrength, number, personalRecords, ranges, restingHeartRate, saved, sessions, signed,
+  sleepWeeks, smoothSeries, strengthSeries, sum, trainingProgress, volume, weeklyTraining, weeklySleep, weightSeries, wellnessReadings, wellnessSeries,
 } from './model.js';
-import { activityList, barChart, button, empty, esc, icon, link, metric, plot, segmented, selectField, sparkline } from './ui.js';
+import { barChart, button, chartTooltip, empty, esc, icon, link, metric, plot, segmented, selectField, sparkline, workoutList } from './ui.js';
 
 export const headings = {
   resumen: 'Resumen', gimnasio: 'Gimnasio', ejercicios: 'Biblioteca de ejercicios',
   progresion: 'Progresión muscular', sueno: 'Sueño', recuperacion: 'Estrés y recuperación',
-  composicion: 'Composición corporal', actividades: 'Actividades', carrera: 'Carrera', calendario: 'Calendario',
+  composicion: 'Composición corporal', calendario: 'Calendario',
   ajustes: 'Configuración', descargas: 'Descargas',
 };
 const strengthPeriods = [[30, '1 M'], [90, '3 M'], [180, '6 M'], [365, '1 A']];
@@ -54,21 +54,22 @@ function hero(routineId) {
   </section>`;
 }
 
-function weekBars(end, selected) {
-  const values = weeklyActivity(end);
+function weekBars(values, selected) {
   const max = Math.max(...values.map(entry => entry.value), 1);
   const marked = values.find(entry => entry.date === selected) ?? values.at(-1);
-  return `<div class="week-chart">${values.map(entry =>
-    `<button class="day-column" type="button" aria-pressed="${entry.date === marked.date}" aria-label="${formatDate(entry.date)} · ${entry.value} min" data-action="week-day" data-value="${entry.date}">
-      <span class="bar-track"><span class="day-bar" style="--height:${entry.value / max * 100}%"></span></span><span>${entry.label}</span>
+  return `<div class="week-chart" data-chart>${values.map(entry =>
+    `<button class="day-column" type="button" aria-pressed="${entry.date === marked.date}" aria-label="${formatDate(entry.date)} · ${entry.value} min" data-chart-point data-action="week-day" data-value="${entry.date}">
+      <span class="bar-track"><span class="day-bar" data-chart-style="--height:${entry.value / max * 100}%"></span></span><span>${entry.label}</span>
     </button>`,
-  ).join('')}</div>
-  <div class="week-summary"><span><i></i> Minutos de actividad</span><strong>${duration(marked.value)} <small>· ${formatDate(marked.date)}</small></strong></div>`;
+  ).join('')}${chartTooltip}</div>
+  <div class="week-summary"><span><i></i> Minutos de fuerza</span><strong>${duration(marked.value)} <small>· ${formatDate(marked.date)}</small></strong></div>`;
 }
 
 export function overview(state) {
   const range = ranges[state.overviewRange];
-  const recent = inRange(activities(), range.start, range.end);
+  const log = sessions();
+  const recent = inRange(log, range.start, range.end);
+  const week = weeklyTraining(log, range.end);
   const body = inRange(wellness, range.start, range.end).filter(entry => Number.isFinite(entry.weight));
   const last = body.at(-1);
   const battery = inRange(wellness, range.start, range.end).findLast(entry => Number.isFinite(entry.battery));
@@ -76,29 +77,32 @@ export function overview(state) {
   const pulseCaption = pulse.latest ? `Media de 7 días · Última: ${number(pulse.latest.heart, 0)} lpm` : 'Sin lecturas en los últimos 7 días';
   const previousWeight = wellness.find(entry => entry.date === day(-30, range.end))?.weight;
   const weightText = last && previousWeight !== undefined ? `${signed(last.weight - previousWeight, 2)} kg en 30 días` : 'Pendiente de datos de Garmin';
-  const force = recent.filter(entry => entry.type === 'Fuerza');
+  const canRetryConnection = !isDemo && !diaryStatus.connected && navigator.onLine !== false;
   return `
-    ${heading('Resumen', 'Tu entrenamiento, actividad y recuperación.', selectField('Periodo del resumen', Object.entries(ranges).map(([key, item]) => [key, item.label]), state.overviewRange, 'overview-range', 'calendar'))}
+    ${heading('Resumen', 'Tu entrenamiento de fuerza, sueño y recuperación.', selectField('Periodo del resumen', Object.entries(ranges).map(([key, item]) => [key, item.label]), state.overviewRange, 'overview-range', 'calendar'))}
+    ${canRetryConnection ? `<section class="card section-card reconnect-card">
+      ${cardHeading('Conexión al NAS', 'Estás viendo el diario guardado en este dispositivo.', link('Volver a conectar', '/reconectar'))}
+    </section>` : ''}
     ${hero(state.overviewRoutine)}
     <section class="metrics-grid overview-metrics" aria-label="Indicadores del resumen">
       <div class="resting-pulse">${metric('Pulso en reposo', pulse.average === null ? '—' : number(pulse.average, 0), pulse.average === null ? '' : 'lpm', pulseCaption, 'heart', 'blue', '#recuperacion/pulso')}</div>
       ${metric('Peso corporal', last ? number(last.weight, 2) : '—', last ? 'kg' : '', weightText, 'scale', 'orange', '#composicion')}
       ${metric('Recuperación', battery ? number(battery.battery) : '—', battery ? '%' : '', battery ? 'Body Battery · último registro' : 'Pendiente de datos de Garmin', 'battery', 'green', '#recuperacion')}
-      ${metric('Entrenamientos', number(recent.length), '', `${force.length} sesiones de fuerza`, 'dumbbell', 'blue', '#actividades')}
-      ${metric('Volumen muscular', number(sum(force.map(entry => volume(entry.sets)))), 'kg', 'Carga total de las series', 'activity', 'purple', '#progresion')}
+      ${metric('Entrenamientos', number(recent.length), '', range.label, 'dumbbell', 'blue', '#gimnasio/historial')}
+      ${metric('Volumen de fuerza', number(sum(recent.map(entry => volume(entry.sets)))), 'kg', 'Kilos × repeticiones de cada serie', 'activity', 'purple', '#progresion')}
     </section>
     <section class="dashboard-grid" aria-label="Gráficas de entrenamiento">
       ${overviewTraining(state)}
       <article class="card chart-card">
-        ${cardHeading('Actividad semanal', `${formatDate(day(-6, range.end))} – ${formatDate(range.end)}`, `<a class="icon-button" href="#calendario" aria-label="Abrir calendario">${icon('calendar', 17)}</a>`)}
-        <div class="chart-stat"><strong>${duration(sum(weeklyActivity(range.end).map(entry => entry.value)))}</strong></div>
-        ${weekBars(range.end, state.weekDay)}
+        ${cardHeading('Entrenamiento semanal', `${formatDate(day(-6, range.end))} – ${formatDate(range.end)}`, `<a class="icon-button" href="#calendario" aria-label="Abrir calendario">${icon('calendar', 17)}</a>`)}
+        <div class="chart-stat"><strong>${duration(sum(week.map(entry => entry.value)))}</strong></div>
+        ${weekBars(week, state.weekDay)}
       </article>
     </section>
     <section class="dashboard-grid bottom-grid" aria-label="Historial y sueño">
       <article class="card section-card">
-        ${cardHeading('Actividad reciente', '', link('Ver todas', '#actividades'))}
-        ${activityList(activities().slice(0, 4))}
+        ${cardHeading('Entrenamientos recientes', '', link('Ver historial', '#gimnasio/historial'))}
+        ${workoutList(log.slice(0, 4))}
       </article>
       <article class="card section-card">
         ${cardHeading('Última noche', latestWellness ? formatDate(latestWellness.date, { day: 'numeric', month: 'long' }) : '', link('Sleep Lab', '#sueno'))}
@@ -126,7 +130,7 @@ export function gym(tab) {
       <a href="#gimnasio/historial" ${current === 'historial' ? 'aria-current="page"' : ''}>Historial de fuerza</a>
       <a href="#ejercicios">Biblioteca ${icon('arrow', 15)}</a>
     </nav>
-    ${current === 'historial' ? `<section class="card section-card">${cardHeading('Sesiones de fuerza', historyCaption, syncAction)}${activityList(activities().filter(entry => entry.type === 'Fuerza'))}</section>` :
+    ${current === 'historial' ? `<section class="card section-card">${cardHeading('Sesiones de fuerza', historyCaption, syncAction)}${workoutList(sessions())}</section>` :
     `<section class="routine-grid" aria-label="Rutinas">
       ${saved.routines.length ? saved.routines.map(routine => `<article class="card routine-card">
         <div class="routine-top"><span class="metric-icon orange">${icon('dumbbell')}</span><span class="eyebrow">${esc(routine.days ?? 'Rutina personal')}</span><button class="icon-button" type="button" data-action="routine-open" data-value="${esc(routine.id)}" aria-label="Editar ${esc(routine.name)}">${icon('edit', 16)}</button></div>
@@ -191,6 +195,7 @@ function progressTabs(view) {
   const current = name => view === name ? ' aria-current="page"' : '';
   return `<nav class="tabs" aria-label="Vistas de progresión">
     <a href="#progresion"${current('global')}>Vista global</a>
+    <a href="#progresion/mensual"${current('mensual')}>Mes a mes</a>
     <a href="#progresion/ejercicio"${current('ejercicio')}>Por ejercicio</a>
     <a href="#progresion/pr" aria-label="PR · Récords personales"${current('pr')}>PR</a>
   </nav>`;
@@ -211,7 +216,7 @@ function trainingPlot(weekly, metric, id) {
 function muscleList(groups, maximum, showShare = false) {
   return `<ul class="muscle-list" role="list">${groups.map(({ name, sets }) => {
     const share = sets / maximum * 100;
-    return `<li><strong>${esc(name)}</strong><span class="muscle-track" aria-hidden="true"><i style="--share:${share}%"></i></span>
+    return `<li><strong>${esc(name)}</strong><span class="muscle-track" aria-hidden="true"><i data-chart-style="--share:${share}%"></i></span>
       <span class="muscle-sets">${showShare ? `<span class="muscle-share">${number(share)} %</span> · ` : ''}${sets} ${sets === 1 ? 'serie' : 'series'}</span></li>`;
   }).join('')}</ul>`;
 }
@@ -276,7 +281,56 @@ function globalProgress(state) {
 
 export function progressPage(state, view) {
   if (view === 'pr') return recordsPage();
+  if (view === 'mensual') return monthlyProgress(state);
   return view === 'ejercicio' ? progress(state) : globalProgress(state);
+}
+
+function monthlyProgress(state) {
+  const today = referenceDay();
+  const ongoingMonth = today.slice(0, 7);
+  const log = sessions().filter(entry => entry.date <= today);
+  const months = [...new Set([ongoingMonth, ...log.map(entry => entry.date.slice(0, 7))])].sort().reverse();
+  const month = months.includes(state.trainingMonth) ? state.trainingMonth : months[1] ?? ongoingMonth;
+  const monthName = date => formatDate(date, { month: 'long', year: 'numeric' });
+  const options = months.map(value => [value, monthName(value + '-01') + (value === ongoingMonth ? ' · en curso' : '')]);
+  const { start, end, previousStart, previousEnd, inProgress, exercisesCompared, change, currentSessions, previousSessions } =
+    monthlyStrength(log, month, today);
+  const period = inProgress
+    ? `${formatDate(previousStart)} – ${formatDate(previousEnd)} → ${formatDate(start)} – ${formatDate(end)} · mes en curso`
+    : `De ${monthName(previousStart)} a ${monthName(start)}`;
+  return `
+    ${heading('Fuerza mes a mes', 'Compara tus mejores series del mes con las del anterior.',
+      selectField('Mes de comparación', options, month, 'training-month', 'calendar'))}
+    ${progressTabs('mensual')}
+    <section class="metrics-grid three" aria-label="Comparación mensual">
+      ${metric('Cambio de fuerza', change === null ? '—' : signed(change), change === null ? '' : '%',
+        change === null ? 'Sin ejercicios comparables' : 'Mediana de los cambios por ejercicio', 'trend')}
+      ${metric('Ejercicios comparados', number(exercisesCompared.length), '', 'Con series válidas en ambos periodos', 'dumbbell', 'blue')}
+      ${metric('Sesiones de fuerza', number(currentSessions), '', `${number(previousSessions)} en el periodo anterior`, 'calendar', 'green')}
+    </section>
+    <section class="card section-card" aria-label="Fuerza por ejercicio">
+      ${cardHeading('Cambios por ejercicio', period)}
+      ${exercisesCompared.length ? `<ul class="record-list monthly-comparisons" aria-label="Comparaciones por ejercicio" role="list">
+        ${exercisesCompared.map(({ exercise, before, after, change }) => {
+          const unit = exercise.dumbbells === 2 ? 'kg/u' : 'kg';
+          return `<li><a class="card record-row" href="#ejercicios/${exercise.id}">
+            ${exerciseImage(exercise)}
+            <span class="record-name">${esc(exercise.name)}<small class="monthly-series">
+              ${number(before.kg)} ${unit} × ${before.reps} → ${number(after.kg)} ${unit} × ${after.reps}
+            </small></span>
+            <span class="record-load"><strong>${signed(change)} %</strong>
+              <small>${number(before.estimate)} → ${number(after.estimate)} ${unit} estimados</small>
+            </span>
+          </a></li>`;
+        }).join('')}
+      </ul>` : empty('Para comparar, registra series de 1 a 10 repeticiones con carga en el mismo ejercicio en ambos periodos.')}
+      <details class="monthly-method">
+        <summary>Cómo se calcula</summary>
+        <p>La fórmula de Epley estima la carga de una repetición como kilos × (1 + repeticiones ÷ 30). Una serie de una repetición usa los kilos registrados.
+          Se toma la mejor estimación de cada periodo con series de 1 a 10 repeticiones en ejercicios con pesas o máquinas.</p>
+        <p>El cambio de fuerza es la mediana de los porcentajes de los ejercicios comparados. El mes en curso se compara hasta el mismo día del mes anterior.</p>
+      </details>
+    </section>`;
 }
 
 function recordsPage() {
@@ -342,7 +396,7 @@ function progress(state, id = state.progressExercise, detail = false) {
     </section>
     <section class="card section-card">
       ${cardHeading('Historial del ejercicio', 'Series registradas por sesión')}
-      ${history.length ? activityList(history.slice(0, 10).map(entry => ({ ...entry, title: exercise.name, type: 'Fuerza' }))) : empty('Aún no hay series registradas para este ejercicio.')}
+      ${history.length ? workoutList(history.slice(0, 10).map(entry => ({ ...entry, title: exercise.name }))) : empty('Aún no hay series registradas para este ejercicio.')}
     </section>`;
 }
 
@@ -361,7 +415,7 @@ function sleepPhases() {
   const total = sum(phases.map(phase => latestWellness[phase.key]));
   if (!total) return empty('Sin detalle de fases para esta noche.');
   return `<div class="phase-bar" aria-hidden="true">${phases.map(phase =>
-    `<span class="${phase.color}" style="flex:${latestWellness[phase.key] / total}"></span>`,
+    `<span class="${phase.color}" data-chart-style="--phase-share:${latestWellness[phase.key] / total}"></span>`,
   ).join('')}</div>
   <div class="phase-list">${phases.map(phase =>
     `<div><span class="phase-label"><i class="${phase.color}"></i>${phase.title}</span><strong>${duration(latestWellness[phase.key])}</strong></div>`,
@@ -433,8 +487,7 @@ export function recovery(state, selected) {
   const entry = metrics[selected];
   const readings = wellnessReadings(selected, state.recoveryPeriod);
   const average = readings.length ? number(mean(readings.map(item => item[selected])), 0) : '—';
-  const caption = selected === 'heart' && readings.length > 14 ?
-    'Media del periodo seleccionado · Puntos agrupados' : 'Media del periodo seleccionado';
+  const series = smoothSeries(readings.map(item => ({ label: formatDate(item.date), value: item[selected] })), 0.4);
   return `
     ${heading('Estrés y recuperación', 'Consulta tu energía, estrés y variabilidad cardíaca.')}
     <section class="metrics-grid">
@@ -444,10 +497,10 @@ export function recovery(state, selected) {
       ${metric('Pulso en reposo', latest('heart') ?? '—', 'lpm', 'Último registro', 'heart', 'blue', '#recuperacion/pulso')}
     </section>
     <section class="card chart-card detail-chart" aria-label="Evolución de ${esc(entry.name.toLowerCase())}">
-      ${cardHeading(entry.name, caption, segmented(wellnessPeriods, state.recoveryPeriod, 'recovery-period', 'Periodo de recuperación'))}
+      ${cardHeading(entry.name, 'Media del periodo seleccionado · Tendencia suavizada', segmented(wellnessPeriods, state.recoveryPeriod, 'recovery-period', 'Periodo de recuperación'))}
       <div class="chart-toolbar"><div class="chart-stat"><strong>${average}${readings.length ? ` <small>${entry.unit}</small>` : ''}</strong></div>
         ${segmented(Object.entries(metrics).map(([key, item]) => [key, item.name]), selected, 'recovery-metric', 'Métrica de recuperación')}</div>
-      ${plot(wellnessSeries(selected, state.recoveryPeriod), { id: 'recovery', unit: entry.unit, color: entry.color, title: entry.name })}
+      ${plot(series, { id: 'recovery', unit: entry.unit, color: entry.color, title: entry.name })}
     </section>`;
 }
 
@@ -460,8 +513,7 @@ export function composition(state) {
   const delta = entries.length > 1 ? last.weight - first.weight : null;
   const changeCaption = delta === null ? 'Requiere dos pesajes' : `${formatDate(first.date)} – ${formatDate(last.date)}`;
   const weighIns = entries.length ? `${entries.length} ${entries.length === 1 ? 'pesaje' : 'pesajes'}` : 'Sin pesajes';
-  const points = weightSeries(entries);
-  const chartCaption = points.length < entries.length ? `${points.length} de ${entries.length} pesajes` : '';
+  const points = smoothSeries(weightSeries(entries));
   return `
     ${heading('Composición corporal', isDemo ? 'Histórico simulado de peso corporal.' : 'Histórico de peso corporal de Garmin.')}
     <section class="metrics-grid three">
@@ -470,85 +522,17 @@ export function composition(state) {
       ${metric('Peso medio', entries.length ? number(mean(entries.map(entry => entry.weight)), 2) : '—', entries.length ? 'kg' : '', weighIns, 'activity', 'blue')}
     </section>
     <section class="card chart-card detail-chart">
-      ${cardHeading('Evolución del peso', chartCaption, segmented(wellnessPeriods, state.bodyPeriod, 'body-period', 'Periodo de peso'))}
+      ${cardHeading('Evolución del peso', 'Tendencia suavizada de los pesajes del periodo', segmented(wellnessPeriods, state.bodyPeriod, 'body-period', 'Periodo de peso'))}
       ${plot(points, { id: 'weight', unit: 'kg', decimals: 2, title: 'Evolución del peso' })}
-    </section>`;
-}
-
-export function activityPage(state) {
-  const all = inRange(activities(), day(1 - state.activityPeriod));
-  const filtered = state.activityType === 'all' ? all : all.filter(entry => entry.type === state.activityType);
-  return `
-    ${heading('Actividades', 'Historial de fuerza, carrera, pádel y otros deportes.', selectField('Periodo de actividades', [[7, 'Últimos 7 días'], [30, 'Últimos 30 días'], [180, 'Últimos 6 meses']], state.activityPeriod, 'activity-period', 'calendar'))}
-    <section class="metrics-grid three">
-      ${metric('Sesiones', filtered.length, '', 'En la selección actual', 'activity')}
-      ${metric('Tiempo de actividad', duration(sum(filtered.map(entry => entry.minutes))), '', 'Duración total', 'clock', 'purple')}
-      ${metric('Distancia', number(sum(filtered.map(entry => entry.distance ?? 0))), 'km', 'Distancia registrada', 'steps', 'green')}
-    </section>
-    <section class="card section-card">
-      ${cardHeading('Historial de actividades')}
-      <div class="chart-controls">${segmented([['all', 'Todas'], ...Object.keys(types).map(type => [type, type])], state.activityType, 'activity-type', 'Deporte')}</div>
-      ${activityList(filtered)}
-    </section>`;
-}
-
-function monthName(month) {
-  return formatDate(month + '-01', { month: 'long' });
-}
-
-export function runningPage(state) {
-  if (!runningYears.length) return awaitingGarmin('Carrera');
-  const { runningYear: year, runningMonth: month, runningView } = state;
-  const annual = runningView === 'year';
-  const demoYear = REFERENCE_DAY.slice(0, 4);
-  const runs = runsInPeriod(year);
-  const distance = runningDistance(runs);
-  const pace = runningPace(sum(runs.map(entry => entry.minutes)), distance);
-  const longest = runs.reduce((best, entry) => !best || entry.distance > best.distance ? entry : best, null);
-  const vo2 = wellness.findLast(entry => Number.isFinite(entry.vo2));
-  const months = Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`)
-    .filter(period => period <= REFERENCE_DAY.slice(0, 7));
-  const series = (annual ? runningYears : months).map(id => {
-    const entries = runsInPeriod(id);
-    const value = runningDistance(entries);
-    const name = annual ? id : monthName(id);
-    const count = `${entries.length} ${entries.length === 1 ? 'salida' : 'salidas'}`;
-    return { id, name, count, value, text: number(value), label: annual ? name : name.slice(0, 3), accessibleLabel: `${name} · ${number(value)} km · ${count}` };
-  });
-  const selected = series.find(point => point.id === (annual ? year : month));
-  const increment = annual ? 25 : 5;
-  const step = Math.max(increment, Math.ceil(Math.max(...series.map(point => point.value)) / (4 * increment)) * increment);
-  const chartTitle = annual ? 'Kilómetros por año' : 'Kilómetros por mes';
-  const yearCaption = year === demoYear ? `${year} · hasta el ${formatDate(REFERENCE_DAY)}` : year;
-
-  return `
-    ${heading('Carrera', 'Consulta tu kilometraje y el detalle de tus salidas.', selectField('Año de carrera', [...runningYears].reverse().map(value => [value, value]), year, 'running-year', 'calendar'))}
-    <section class="metrics-grid" aria-label="Indicadores de carrera">
-      ${metric('Distancia anual', number(distance), 'km', yearCaption, 'run')}
-      ${metric('Distancia mensual', number(runningDistance(runsInPeriod(month))), 'km', `${monthName(month)} de ${year}`, 'calendar', 'green')}
-      ${metric('Ritmo medio', pace ? pace.split(' ')[0] : '—', pace ? 'min/km' : '', `Media de ${year}`, 'clock', 'purple')}
-      ${metric('Tirada más larga', longest ? number(longest.distance) : '—', longest ? 'km' : '', longest ? formatDate(longest.date) : year, 'trend', 'blue')}
-      ${vo2 ? metric('VO₂ máx. de carrera', number(vo2.vo2), 'ml/kg/min', formatDate(vo2.date), 'activity', 'purple') : ''}
-    </section>
-    <section class="card section-card running-chart" aria-label="Kilometraje de carrera">
-      ${cardHeading(chartTitle, annual ? `Totales anuales · ${demoYear} hasta el ${formatDate(REFERENCE_DAY)}` : yearCaption, segmented([['month', 'Por mes'], ['year', 'Por año']], runningView, 'running-view', 'Agrupar kilómetros'))}
-      ${barChart(series, { label: chartTitle, action: 'running-period', selected: selected.id, maximum: step * 4, step, unit: 'km', className: annual ? 'running-bars' : 'running-bars monthly-bars' })}
-      <div class="week-summary"><span>${selected.name} · ${selected.count}</span><strong>${number(selected.value)} km</strong></div>
-    </section>
-    <section class="card section-card running-latest" aria-label="Últimas carreras">
-      ${cardHeading('Últimas carreras', `Salidas registradas en ${year}`)}
-      ${activityList(runs.slice(0, 6), entry => [
-        `${number(entry.distance)} km`, duration(entry.minutes), runningPace(entry.minutes, entry.distance),
-      ].filter(Boolean).join(' · '))}
     </section>`;
 }
 
 export function calendar(state) {
   const dates = calendarDays(state.calendarMonth);
-  const entries = activities();
+  const entries = sessions();
   const selected = inRange(entries, state.calendarDay, state.calendarDay);
   return `
-    ${heading('Calendario', 'Consulta tus actividades por día.')}
+    ${heading('Calendario', 'Consulta tus sesiones de fuerza por día.')}
     <section class="calendar-layout">
       <article class="card section-card calendar-card">
         ${cardHeading(formatDate(state.calendarMonth + '-01', { month: 'long', year: 'numeric' }), '', `<div class="calendar-nav">
@@ -558,14 +542,15 @@ export function calendar(state) {
         <div class="calendar-grid">
           ${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(label => `<span class="calendar-weekday">${label}</span>`).join('')}
           ${dates.map(date => {
-            const dayActivities = inRange(entries, date, date);
-            return `<button class="calendar-day ${date.startsWith(state.calendarMonth) ? '' : 'outside'}" data-action="calendar-day" data-value="${date}" aria-pressed="${date === state.calendarDay}" aria-label="${formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })} · ${dayActivities.length} actividades"><strong>${Number(date.slice(-2))}</strong><span>${dayActivities.slice(0, 4).map(activity => `<i class="${types[activity.type].color}"></i>`).join('')}</span></button>`;
+            const count = inRange(entries, date, date).length;
+            const label = `${count} ${count === 1 ? 'sesión de fuerza' : 'sesiones de fuerza'}`;
+            return `<button class="calendar-day ${date.startsWith(state.calendarMonth) ? '' : 'outside'}" data-action="calendar-day" data-value="${date}" aria-pressed="${date === state.calendarDay}" aria-label="${formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })} · ${label}"><strong>${Number(date.slice(-2))}</strong><span>${'<i class="orange"></i>'.repeat(Math.min(count, 4))}</span></button>`;
           }).join('')}
         </div>
       </article>
       <article class="card section-card">
         ${cardHeading(formatDate(state.calendarDay, { day: 'numeric', month: 'long' }))}
-        ${selected.length ? activityList(selected, null) : empty('No hay actividades registradas para este día.')}
+        ${selected.length ? workoutList(selected, false) : empty('No hay sesiones de fuerza este día.')}
       </article>
     </section>`;
 }
@@ -573,10 +558,12 @@ export function calendar(state) {
 export function settings() {
   const version = esc(document.documentElement.dataset.version);
   const description = isDemo ? 'Personaliza la vista de Sport Lab y gestiona la demo.' : 'Personaliza Sport Lab y gestiona el diario del NAS.';
+  const lastSync = Date.parse(garminStatus.lastSyncAt);
+  const syncTime = Number.isFinite(lastSync) ? new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'short' }).format(lastSync) : '';
   let garminDescription = 'Abre Sport Lab por HTTPS o mediante un túnel SSH local para gestionar la clave de Garmin.';
   if (isDemo) garminDescription = 'Garmin está disponible en la instalación local.';
   else if (!garminStatus.loaded) garminDescription = 'Consultando la conexión con Garmin.';
-  else if (garminStatus.canConfigure) garminDescription = 'Consulta sueño, recuperación, peso y actividades con tu clave API personal.';
+  else if (garminStatus.canConfigure) garminDescription = 'Consulta sueño, recuperación y peso con tu clave API personal.';
   else if (garminStatus.configured) garminDescription = 'Consulta local por HTTP con la clave guardada en el NAS. Usa HTTPS o SSH para cambiarla.';
   return `
     ${heading('Configuración', description, `<span class="status-tag">Versión ${version}</span>`)}
@@ -595,6 +582,7 @@ export function settings() {
         </div>` : ''}
       </div>
       ${garminStatus.error || garminStatus.configured ? `<p class="helper" role="status">${esc(garminStatus.error ?? (garminStatus.partial ? 'Conectado · Algunas métricas no se pudieron consultar.' : 'Conectado a Garmin Connect.'))}</p>` : ''}
+      ${syncTime ? `<p class="helper">Última consulta a Garmin · <time datetime="${esc(garminStatus.lastSyncAt)}">${esc(syncTime)}</time></p>` : ''}
       ${isDemo ? `<div class="setting-row"><div><strong>Datos de demostración</strong><p>Los cambios de la demo se guardan en este navegador.</p></div>${button('Restablecer demo', 'reset-open')}</div>` : ''}
     </section>
     ${isDemo ? '' : `<section class="card section-card settings-card">

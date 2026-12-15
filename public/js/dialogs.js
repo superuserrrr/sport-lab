@@ -1,6 +1,6 @@
 import { exerciseList, exercises, referenceDay } from './data.js';
 import { exerciseMatches } from './catalog.js';
-import { bestExerciseSets, duration, exerciseHistory, formatDate, number, recordWorkout, removeWorkout, runningPace, saveDiary, saved, volume } from './model.js';
+import { bestExerciseSets, exerciseHistory, formatDate, number, recordWorkout, removeWorkout, saveDiary, saved, volume } from './model.js';
 import { button, esc, icon } from './ui.js';
 
 const dialog = document.querySelector('#dialog');
@@ -68,23 +68,21 @@ export async function restoreBackup(form) {
   await saveDiary({ sessions: backup.diary.sessions, routines: backup.diary.routines, hiddenActivities: backup.diary.hiddenActivities ?? [] });
 }
 
-export function showActivity(entry) {
-  const pace = entry.type === 'Carrera' && runningPace(entry.minutes, entry.distance);
+export function showWorkoutDetail(entry) {
   const details = new Map();
-  for (const set of entry.sets ?? []) {
+  for (const set of entry.sets) {
     if (!details.has(set.exercise)) details.set(set.exercise, []);
     details.get(set.exercise).push(set);
   }
   const recordedHere = saved.sessions.some(session => session.id === entry.id);
-  const action = recordedHere ? button('Eliminar entrenamiento', 'workout-delete-open', { style: 'compact', value: entry.id }) :
-    entry.id.startsWith('garmin-') ? button('Ocultar actividad', 'garmin-activity-hide-open', { style: 'compact', value: entry.id }) : '';
-  showDialog(entry.title, `${entry.type} · ${formatDate(entry.date, { day: 'numeric', month: 'long', year: 'numeric' })}`, `
+  const action = recordedHere ? button('Eliminar entrenamiento', 'workout-delete-open', { style: 'compact', value: entry.id }) : '';
+  const count = entry.sets.length;
+  showDialog(entry.title, formatDate(entry.date, { day: 'numeric', month: 'long', year: 'numeric' }), `
     <div class="dialog-body">
       ${entry.pending ? '<p class="helper">Guardado en este móvil. Pendiente de enviar al NAS.</p>' : ''}
-      ${details.size ? `<p class="dialog-total">${entry.sets.length} series · ${number(volume(entry.sets))} kg de volumen</p>
-        ${Array.from(details).map(([id, sets]) => `<article class="session-detail"><a href="#ejercicios/${id}" data-action="dialog-close">${esc(exercises[id].name)} ${icon('arrow', 15)}</a>
-          <ol>${sets.map(set => `<li>${number(set.kg)} ${exercises[id].dumbbells === 2 ? 'kg/u' : 'kg'} × ${set.reps} reps${exercises[id].repsPerArm ? ' por brazo' : ''}</li>`).join('')}</ol></article>`).join('')}` :
-      `<p class="dialog-total">${duration(entry.minutes)}${entry.distance ? ' · ' + number(entry.distance) + ' km' : ''}${pace ? ' · ' + pace : ''}</p>`}
+      <p class="dialog-total">${count} ${count === 1 ? 'serie' : 'series'} · ${number(volume(entry.sets))} kg de volumen</p>
+      ${Array.from(details).map(([id, sets]) => `<article class="session-detail"><a href="#ejercicios/${id}" data-action="dialog-close">${esc(exercises[id].name)} ${icon('arrow', 15)}</a>
+        <ol>${sets.map(set => `<li>${number(set.kg)} ${exercises[id].dumbbells === 2 ? 'kg/u' : 'kg'} × ${set.reps} reps${exercises[id].repsPerArm ? ' por brazo' : ''}</li>`).join('')}</ol></article>`).join('')}
     </div>
     ${action ? `<div class="dialog-footer">${action}</div>` : ''}`);
 }
@@ -123,9 +121,9 @@ export function showRoutine(id, preselectedExercise = '') {
         </fieldset>
         <fieldset class="routine-checks"><legend>Ejercicios</legend>
           <label class="search-field routine-search">${icon('search', 17)}<span class="sr-only">Buscar ejercicios para la rutina</span><input type="search" placeholder="Buscar por ejercicio o equipo" data-input="routine-exercise-search"></label>
-          <div class="routine-options">
-            ${exerciseList.map(exercise => `<label class="routine-option" data-exercise="${exercise.id}"><input type="checkbox" data-change="routine-exercise" value="${exercise.id}" ${selected.includes(exercise.id) ? 'checked' : ''}><span>${esc(exercise.name)}<small>${esc(exercise.muscle)}</small></span></label>`).join('')}
-            <p class="empty routine-no-matches" hidden>No hay ejercicios para esta búsqueda.</p>
+          <div class="exercise-options">
+            ${exerciseList.map(exercise => `<label class="exercise-option" data-exercise="${exercise.id}"><input type="checkbox" data-change="routine-exercise" value="${exercise.id}" ${selected.includes(exercise.id) ? 'checked' : ''}><span>${esc(exercise.name)}<small>${esc(exercise.muscle)}</small></span></label>`).join('')}
+            <p class="empty exercise-no-matches" hidden>No hay ejercicios para esta búsqueda.</p>
           </div>
         </fieldset>
         <p class="form-error" role="alert"></p>
@@ -165,13 +163,13 @@ export function moveRoutineExercise(control) {
     `${exercises[row.dataset.exercise].name} en la posición ${position} de ${list.childElementCount}.`;
 }
 
-export function filterRoutineExercises(form, query) {
+export function filterExerciseOptions(form, query) {
   let matches = 0;
-  for (const option of form.querySelectorAll('.routine-option')) {
+  for (const option of form.querySelectorAll('.exercise-option')) {
     option.hidden = !exerciseMatches(exercises[option.dataset.exercise], query);
     if (!option.hidden) matches++;
   }
-  form.querySelector('.routine-no-matches').hidden = matches > 0;
+  form.querySelector('.exercise-no-matches').hidden = matches > 0;
 }
 
 export async function saveRoutine(form) {
@@ -227,18 +225,6 @@ export function deleteWorkout(form) {
   return removeWorkout(form.dataset.id);
 }
 
-export function confirmHideGarminActivity(entry) {
-  showDialog('Ocultar actividad', entry.title, `
-    <form id="garmin-activity-hide-form" data-id="${esc(entry.id)}">
-      <div class="dialog-body">
-        <p>La actividad se ocultará en Sport Lab y seguirá disponible en Garmin Connect.</p>
-        <p class="form-error" role="alert"></p>
-      </div>
-      <div class="dialog-footer">${button('Cancelar', 'dialog-close')}<button class="button primary" type="submit">Ocultar actividad</button></div>
-    </form>`);
-  dialog.querySelector('#garmin-activity-hide-form [data-action="dialog-close"]').focus();
-}
-
 export function showExerciseRoutine(id) {
   if (!Object.hasOwn(exercises, id)) return;
   if (!saved.routines.length) {
@@ -282,7 +268,7 @@ function setRow(index, set, previous, exercise) {
 
 export function showWorkout(id) {
   const routine = saved.routines.find(entry => entry.id === id);
-  if (routine) showWorkoutForm(routine.name, routine.exercises);
+  if (routine) showWorkoutForm(routine.name, routine.exercises, true);
 }
 
 export function showExerciseWorkout(id) {
@@ -297,35 +283,123 @@ function workoutRecord(exercise, set) {
   return `<p class="workout-record">Mejor serie <strong>${load} ${set.reps} ${repsUnit}</strong></p>`;
 }
 
-function showWorkoutForm(title, exerciseIds) {
+function workoutExercise(id, bestSet, editable) {
+  const exercise = exercises[id];
+  const name = esc(exercise.name);
+  const previous = exerciseHistory(id)[0]?.sets ?? [];
+  const loadUnit = exercise.dumbbells === 2 ? 'Kg/u' : exercise.bodyweight ? 'Lastre (kg)' : 'Kg';
+  const repsUnit = exercise.repsPerArm ? 'Reps/brazo' : exercise.alternating ? 'Reps totales' : 'Reps';
+  return `<section class="workout-exercise" data-exercise="${id}">
+    <div class="workout-exercise-heading">
+      <h3 tabindex="-1"><span class="metric-icon orange">${icon('dumbbell', 17)}</span>${name}</h3>
+      ${workoutRecord(exercise, bestSet)}
+    </div>
+    ${exercise.dumbbells === 2 ? '<p class="helper">Indica los kilos de una mancuerna. El volumen suma las dos.</p>' : ''}
+    ${exercise.alternating ? '<p class="helper">Cuenta las repeticiones totales de ambas piernas.</p>' : ''}
+    ${exercise.repsPerArm ? '<p class="helper">Anota las repeticiones de un brazo.</p>' : ''}
+    <div class="set-table"><div class="set-row set-head" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>${loadUnit}</span><span>${repsUnit}</span><span>OK</span></div>
+      <div class="set-rows">${[0, 1, 2].map(index => setRow(index + 1, previous[index] ?? exerciseAsSet(exercise), previous[index], exercise)).join('')}</div>
+    </div>
+    <div class="workout-exercise-actions">
+      ${button('Añadir serie', 'set-add', { glyph: 'plus', value: id, style: 'compact' })}
+      ${editable ? `<button class="button compact" type="button" data-action="workout-exercise-edit" data-value="change" aria-label="Cambiar ejercicio ${name}">Cambiar</button>
+        <button class="button compact" type="button" data-action="workout-exercise-edit" data-value="remove" aria-label="Quitar ejercicio ${name}">Quitar</button>` : ''}
+    </div>
+  </section>`;
+}
+
+function showWorkoutForm(title, exerciseIds, editable = false) {
   const bestSets = bestExerciseSets();
   showDialog(title, 'Registra la carga y marca las series completadas.', `
     <form id="workout-form" data-title="${esc(title)}" data-started="${Date.now()}" novalidate>
       <div class="dialog-body workout-body">
-        ${exerciseIds.map(id => {
-          const exercise = exercises[id];
-          const previous = exerciseHistory(id)[0]?.sets ?? [];
-          const loadUnit = exercise.dumbbells === 2 ? 'Kg/u' : exercise.bodyweight ? 'Lastre (kg)' : 'Kg';
-          const repsUnit = exercise.repsPerArm ? 'Reps/brazo' : exercise.alternating ? 'Reps totales' : 'Reps';
-          return `<section class="workout-exercise" data-exercise="${id}">
-            <div class="workout-exercise-heading">
-              <h3><span class="metric-icon orange">${icon('dumbbell', 17)}</span>${esc(exercise.name)}</h3>
-              ${workoutRecord(exercise, bestSets.get(id))}
-            </div>
-            ${exercise.dumbbells === 2 ? '<p class="helper">Indica los kilos de una mancuerna. El volumen suma las dos.</p>' : ''}
-            ${exercise.alternating ? '<p class="helper">Cuenta las repeticiones totales de ambas piernas.</p>' : ''}
-            ${exercise.repsPerArm ? '<p class="helper">Anota las repeticiones de un brazo.</p>' : ''}
-            <div class="set-table"><div class="set-row set-head" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>${loadUnit}</span><span>${repsUnit}</span><span>OK</span></div>
-              <div class="set-rows">${[0, 1, 2].map(index => setRow(index + 1, previous[index] ?? exerciseAsSet(exercise), previous[index], exercise)).join('')}</div>
-            </div>${button('Añadir serie', 'set-add', { glyph: 'plus', value: id, style: 'compact' })}
-          </section>`;
-        }).join('')}
+        ${editable ? `<div class="workout-add">${button('Añadir ejercicio', 'workout-exercise-edit', { glyph: 'plus', value: 'add' })}</div>` : ''}
+        <div class="workout-exercises">${exerciseIds.map(id => workoutExercise(id, bestSets.get(id), editable)).join('')}</div>
         <p class="form-error" role="alert"></p>
       </div>
       <div class="dialog-footer workout-footer"><div class="workout-summary" role="status"><strong>0 series</strong><small>0 kg de volumen</small></div>
         <button class="button primary" type="submit">${icon('check', 17)} Guardar sesión</button>
       </div>
     </form>`, true);
+}
+
+function applyWorkoutExercise(form, group, id) {
+  const list = form.querySelector('.workout-exercises');
+  if (id) {
+    const markup = workoutExercise(id, bestExerciseSets().get(id), true);
+    if (group) group.insertAdjacentHTML('beforebegin', markup);
+    else list.insertAdjacentHTML('beforeend', markup);
+  }
+  const next = id
+    ? group?.previousElementSibling ?? list.lastElementChild
+    : group.nextElementSibling ?? group.previousElementSibling;
+  group?.remove();
+  updateWorkout(form);
+  (next?.querySelector('h3') ?? form.querySelector('.workout-add button')).focus();
+}
+
+export function editWorkoutExercise(control, action) {
+  const form = control.form;
+  if (form.dataset.saving) return;
+  const group = control.closest('.workout-exercise');
+  const remove = action === 'remove';
+  const hasCompletedSets = group?.querySelector('.set-check input:checked');
+  if (remove && !hasCompletedSets) {
+    applyWorkoutExercise(form, group);
+    return;
+  }
+  const title = remove ? 'Quitar ejercicio' : group ? 'Cambiar ejercicio' : 'Añadir ejercicio';
+  const used = new Set(Array.from(form.querySelectorAll('.workout-exercise'), row => row.dataset.exercise));
+  const choices = remove ? '' : exerciseList.filter(exercise => !used.has(exercise.id)).map(exercise =>
+    `<label class="exercise-option" data-exercise="${exercise.id}">
+      <input type="radio" name="exercise" value="${exercise.id}">
+      <span>${esc(exercise.name)}<small>${esc(exercise.muscle)} · ${esc(exercise.equipment)}</small></span>
+    </label>`,
+  ).join('');
+  const editor = document.createElement('dialog');
+  editor.className = 'workout-exercise-editor';
+  editor.setAttribute('aria-labelledby', 'workout-exercise-title');
+  editor.innerHTML = `<header class="dialog-header"><div>
+    <h2 id="workout-exercise-title">${title}</h2>
+    ${group ? `<p>${esc(exercises[group.dataset.exercise].name)}</p>` : ''}
+    </div></header>
+    <form method="dialog">
+      <div class="dialog-body">
+        ${hasCompletedSets ? '<p class="workout-edit-notice">Se quitarán las series completadas de este ejercicio de la sesión.</p>' : ''}
+        ${remove ? '' : `<label class="search-field">${icon('search', 17)}<span class="sr-only">Buscar ejercicio para la sesión</span>
+          <input type="search" placeholder="Buscar por ejercicio o equipo" autofocus>
+        </label>
+        <div class="exercise-options workout-options">
+          ${choices}
+          <p class="empty exercise-no-matches"${choices ? ' hidden' : ''}>No hay ejercicios disponibles para esta búsqueda.</p>
+        </div>`}
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="button secondary"${remove ? ' autofocus' : ''}>Cancelar</button>
+        <button class="button primary" type="submit"${remove ? '' : ' disabled'}>${title}</button>
+      </div>
+    </form>`;
+  editor.querySelector('button[type="button"]').addEventListener('click', () => editor.close());
+  if (!remove) {
+    const search = editor.querySelector('input[type="search"]');
+    const apply = editor.querySelector('button[type="submit"]');
+    editor.addEventListener('input', event => {
+      if (event.target === search) filterExerciseOptions(editor, search.value);
+      const selected = editor.querySelector('input[name="exercise"]:checked');
+      if (selected?.closest('.exercise-option').hidden) selected.checked = false;
+      apply.disabled = !selected?.checked;
+    });
+  }
+  editor.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const selected = editor.querySelector('input[name="exercise"]:checked')?.value;
+    if (!remove && !selected) return;
+    editor.close();
+    applyWorkoutExercise(form, group, selected);
+  });
+  editor.addEventListener('close', () => editor.remove(), { once: true });
+  dialog.append(editor);
+  editor.showModal();
 }
 
 function exerciseAsSet(exercise) {
